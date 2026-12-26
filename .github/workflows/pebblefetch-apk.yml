@@ -36,8 +36,6 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: PebbleFetch
 
       # The build prints every Kotlin error, so a failed run is a list of what to fix.
       - name: Assemble debug APK
