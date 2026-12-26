@@ -20,12 +20,24 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
   before anything is offered. The page card says how many were ignored.
 - **Downloads properly.** Resumable (`Range: bytes=N-`), pausable, cancellable, retryable, up to
   four at once, with a foreground-service notification while anything is moving.
+- **A browser tab that takes the adverts out.** A WebView with the same blocklist the scanner uses:
+  every ad, tracker and analytics request is answered with an empty reply, so the advert's script
+  never runs, and the boxes it would have filled are hidden afterwards by a stylesheet rule set. The
+  files the page links to are collected underneath and can be queued straight from there. A page that
+  breaks with blocking on has a shield button to turn it off for that visit.
+- **Segmented downloads.** A file is split across up to 16 connections when the server answers
+  `Range`, each writing its own slice of one preallocated `.part` file; a server that refuses ranges
+  falls back to a single stream. Speed ceiling in KB/s, a download window (HH:MM-HH:MM), and a batch
+  paste that queues every file link at once.
+- **Torrents.** Magnet links go to a libtorrent session (libtorrent4j): metadata from the swarm,
+  peers, progress, pause/resume/remove. Files land in
+  `Android/data/com.pebblefetch/files/Download/PebbleFetch/Torrents`.
 - **Reads known sites from the source.** Where a site has an API of its own, the app asks it instead
   of the page: the file's real address, in two requests, with no countdown, no "please wait" screen
-  and no adverts in between. The one wired in today is **liteapks.com** — paste
-  `https://liteapks.com/<app>.html` and the versions list comes back as plain files, each signed with
-  a fresh token when the download starts. Pages that lead on through a meta refresh or a script
-  redirect are followed for up to two hops.
+  and no adverts in between. Wired in today: **liteapks.com** (versions list, each link signed with a
+  fresh token when the download starts), **github.com** (a repository link answers with its latest
+  releases and assets) and **f-droid.org** (a package link answers with every build). Pages that lead
+  on through a meta refresh or a script redirect are followed for up to two hops.
 - **Handles HLS.** A `.m3u8` playlist is fetched segment by segment into one `.ts` file. Encrypted
   playlists (AES-128 keys) are refused — PebbleFetch does not break DRM.
 - **Publishes only finished files.** A download is written to a `.part` file in the app's cache and
@@ -61,13 +73,14 @@ app/src/main/java/com/pebblefetch/
   net/Http.kt              HttpURLConnection wrapper: UA, timeouts, URL resolving
   net/LinkKind.kt          video / stream / audio / image / file
   net/AdBlock.kt           the ad, tracker and analytics blocklist
-  net/Sites.kt             site resolvers: reads a site's own API (liteapks.com) and signs its links
+  net/Sites.kt             site resolvers: liteapks.com, github.com, f-droid.org
+  net/Torrents.kt          BitTorrent over libtorrent4j: magnets, peers, progress
   net/Scanner.kt           reads a page and lists the files it is hiding
   net/Downloads.kt         the queue and the download engine (Range resume, HLS)
   net/Notifier.kt          notifications
   service/FetchService.kt  foreground service that keeps the process alive
   ui/App.kt                root: tabs, nav bar, toasts, About overlay
-  ui/screens/              Scan, Downloads, Settings, About
+  ui/screens/              Scan, Browser, Downloads, Settings, About
   ui/theme/                the Pebble palette, type scale and shapes
   ui/pebble/               the Pebble components and icons
 ```
