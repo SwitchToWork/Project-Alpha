@@ -1,5 +1,8 @@
 package com.pebblefetch.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
@@ -33,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pebblefetch.BuildConfig
 import com.pebblefetch.core.Fmt
 import com.pebblefetch.net.DownloadStatus
 import com.pebblefetch.net.Downloads
@@ -147,6 +151,10 @@ fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
                             onCancel = { Downloads.cancel(task.id) },
                             onRemove = { Downloads.remove(task.id) },
                             onOpen = { open(task) },
+                            onCopy = {
+                                copyDetails(context, task)
+                                toast("Details copied", ToastTone.Ok)
+                            },
                         )
                     }
                 }
@@ -315,6 +323,7 @@ private fun TaskCard(
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onOpen: () -> Unit,
+    onCopy: () -> Unit,
 ) {
     val pal = pebble
     PebbleCard {
@@ -399,6 +408,7 @@ private fun TaskCard(
                     }
                     DownloadStatus.ERROR, DownloadStatus.CANCELLED -> {
                         PebblePill("Retry", onClick = onResume, icon = PebbleIcons.Refresh)
+                        PebblePill("Copy details", onClick = onCopy, icon = PebbleIcons.ContentCopy)
                         PebblePill("Clear", onClick = onRemove, icon = PebbleIcons.Trash)
                     }
                 }
@@ -446,4 +456,21 @@ private fun ExtTile(name: String) {
             maxLines = 1,
         )
     }
+}
+
+/** Puts the whole story of a failed download on the clipboard, to be pasted somewhere it can be read. */
+private fun copyDetails(
+    context: Context,
+    task: FetchTask,
+) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    val text =
+        buildString {
+            appendLine("PebbleFetch ${BuildConfig.VERSION_NAME}")
+            appendLine("name: ${task.name}")
+            appendLine("url: ${task.url}")
+            appendLine("status: ${task.status}")
+            append("error: ${task.error}")
+        }
+    manager.setPrimaryClip(ClipData.newPlainText("PebbleFetch", text))
 }

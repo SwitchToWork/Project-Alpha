@@ -26,6 +26,9 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
 - **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
   the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
   headers) is asked again through the system WebView, which passes for a real browser.
+- **Found files are sorted into shelves.** Video, Streams, Audio, Images, APK, Archives, Documents and
+  Other files — each with its own heading and a filter pill at the top of the list, so a page with a
+  video, a poster, a thumbnail, an APK and a zip is read at a glance.
 - **One-handed.** The Scan field and its buttons sit at the foot of the page, above the nav bar; the
   Browser's address field and its back / forward / reload / go buttons do the same, and the files a
   page holds open in a sheet from the bottom.

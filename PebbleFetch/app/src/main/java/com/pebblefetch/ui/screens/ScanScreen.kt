@@ -3,6 +3,8 @@ package com.pebblefetch.ui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,13 +44,16 @@ import com.pebblefetch.net.Torrents
 import com.pebblefetch.net.LinkKind
 import com.pebblefetch.net.ScanResult
 import com.pebblefetch.net.Scanner
+import com.pebblefetch.net.Shelf
 import com.pebblefetch.ui.LinkInbox
 import com.pebblefetch.ui.pebble.PebbleCard
 import com.pebblefetch.ui.pebble.PebbleDim
 import com.pebblefetch.ui.pebble.PebbleIcons
+import com.pebblefetch.ui.pebble.PebblePill
 import com.pebblefetch.ui.pebble.PebblePopIn
 import com.pebblefetch.ui.pebble.PebblePrimaryButton
 import com.pebblefetch.ui.pebble.PebbleRoundButton
+import com.pebblefetch.ui.pebble.PebbleSectionLabel
 import com.pebblefetch.ui.pebble.PebbleSecondaryButton
 import com.pebblefetch.ui.pebble.PebbleSpinner
 import com.pebblefetch.ui.pebble.PebbleTextField
@@ -69,6 +74,8 @@ object ScanState {
     var scanning by mutableStateOf(false)
     var result by mutableStateOf<ScanResult?>(null)
     var error by mutableStateOf("")
+    /** Which shelf of the found list is being shown; null is all of them. */
+    var filter by mutableStateOf<Shelf?>(null)
 }
 
 private val LINK = Regex("""https?://[^\s"']+""")
@@ -125,6 +132,7 @@ fun ScanScreen(
         ScanState.scanning = true
         ScanState.result = null
         ScanState.error = ""
+        ScanState.filter = null
         scope.launch {
             val found = Scanner.scan(text)
             ScanState.scanning = false
@@ -159,6 +167,11 @@ fun ScanScreen(
     }
 
     val result = ScanState.result
+    val grouped: List<Pair<Shelf, List<FoundLink>>> =
+        result?.items?.groupBy { Shelf.of(it.url, it.kind) }?.let { byShelf ->
+            Shelf.entries.mapNotNull { shelf -> byShelf[shelf]?.let { shelf to it } }
+        } ?: emptyList()
+    val shown = if (ScanState.filter == null) grouped else grouped.filter { it.first == ScanState.filter }
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -203,6 +216,15 @@ fun ScanScreen(
                                     onClick = { onOpenBrowser(ScanState.url) },
                                 )
                             }
+                            Spacer(Modifier.height(10.dp))
+                            PebbleSecondaryButton(
+                                text = "Copy details",
+                                icon = PebbleIcons.ContentCopy,
+                                onClick = {
+                                    copyText(context, "PebbleFetch ${com.pebblefetch.BuildConfig.VERSION_NAME}\nurl: ${ScanState.url}\nerror: ${ScanState.error}")
+                                    toast("Details copied", ToastTone.Ok)
+                                },
+                            )
                         }
                     }
                 }
@@ -262,23 +284,55 @@ fun ScanScreen(
                 }
             }
 
-            itemsIndexed(result.items, key = { _, item -> item.url }) { index, item ->
-                Box(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 5.dp)) {
-                    PebblePopIn(index = index) {
-                        FoundRow(
-                            item = item,
-                            onDownload = {
-                                Downloads.add(
-                                    url = item.url,
-                                    name = item.label,
-                                    kind = item.kind,
-                                    pageUrl = result.pageUrl,
-                                    pageTitle = result.title,
-                                    headers = item.headers,
-                                )
-                                toast("Added ${item.label} to the queue", ToastTone.Ok)
-                            },
+            // The shelves: one pill per kind of thing the page is holding, so a long list can be
+            // narrowed with a thumb before it is read.
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = PebbleDim.gutter, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PebblePill(
+                        text = "All ${result.items.size}",
+                        onClick = { ScanState.filter = null },
+                        selected = ScanState.filter == null,
+                    )
+                    grouped.forEach { (shelf, links) ->
+                        PebblePill(
+                            text = "${shelf.label} ${links.size}",
+                            onClick = { ScanState.filter = if (ScanState.filter == shelf) null else shelf },
+                            selected = ScanState.filter == shelf,
                         )
+                    }
+                }
+            }
+
+            shown.forEach { (shelf, links) ->
+                item(key = "shelf-" + shelf.name) {
+                    Box(Modifier.padding(horizontal = PebbleDim.gutter)) {
+                        PebbleSectionLabel("${shelf.label} · ${links.size}")
+                    }
+                }
+                itemsIndexed(links, key = { _, item -> item.url }) { index, item ->
+                    Box(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 5.dp)) {
+                        PebblePopIn(index = index) {
+                            FoundRow(
+                                item = item,
+                                onDownload = {
+                                    Downloads.add(
+                                        url = item.url,
+                                        name = item.label,
+                                        kind = item.kind,
+                                        pageUrl = result.pageUrl,
+                                        pageTitle = result.title,
+                                        headers = item.headers,
+                                    )
+                                    toast("Added ${item.label} to the queue", ToastTone.Ok)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -424,4 +478,13 @@ private fun readClipboard(context: Context): String? {
     val clip = cm.primaryClip ?: return null
     if (clip.itemCount == 0) return null
     return clip.getItemAt(0).coerceToText(context).toString().trim()
+}
+
+/** Puts text on the clipboard. */
+private fun copyText(
+    context: Context,
+    text: String,
+) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    manager.setPrimaryClip(android.content.ClipData.newPlainText("PebbleFetch", text))
 }

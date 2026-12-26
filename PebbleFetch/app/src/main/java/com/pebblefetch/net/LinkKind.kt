@@ -49,3 +49,43 @@ enum class LinkKind(val label: String) {
         }
     }
 }
+
+/**
+ * The shelf a found file sits on, for the grouped list the Scan page shows.
+ *
+ * A page offers a dozen kinds of thing at once — a video, a poster image, a thumbnail, an APK, a zip
+ * of assets, a PDF — and a flat list of them is unreadable. Each link is put on one shelf by its
+ * extension first, then by the kind the scanner guessed.
+ */
+enum class Shelf(val label: String) {
+    VIDEO("Video"),
+    STREAM("Streams"),
+    AUDIO("Audio"),
+    IMAGE("Images"),
+    APK("APK"),
+    ARCHIVE("Archives"),
+    DOCUMENT("Documents"),
+    OTHER("Other files"),
+    ;
+
+    companion object {
+        private val apks = setOf("apk", "apks", "xapk", "apkm", "aab")
+        private val archives = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso")
+        private val documents =
+            setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "epub", "json", "srt", "vtt", "md", "xml")
+
+        fun of(url: String, kind: LinkKind): Shelf {
+            val ext = LinkKind.extOf(url)
+            return when {
+                ext in apks -> APK
+                ext in archives -> ARCHIVE
+                ext in documents -> DOCUMENT
+                kind == LinkKind.VIDEO -> VIDEO
+                kind == LinkKind.PLAYLIST -> STREAM
+                kind == LinkKind.AUDIO -> AUDIO
+                kind == LinkKind.IMAGE -> IMAGE
+                else -> OTHER
+            }
+        }
+    }
+}
