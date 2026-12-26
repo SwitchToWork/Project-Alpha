@@ -85,7 +85,16 @@ object Scanner {
             }
 
             val page = readPage(url)
-            if (page.error != null) return ScanResult(url, error = siteError ?: page.error)
+            if (page.error != null) {
+                val reason = page.error
+                val advice =
+                    if (reason.contains("403") || reason.contains("503")) {
+                        " The site refuses apps; open the link once in the Browser tab, then scan again."
+                    } else {
+                        ""
+                    }
+                return ScanResult(url, error = (siteError ?: reason) + advice)
+            }
             page.direct?.let { return it }
 
             val result = parse(page.url, page.html)
@@ -108,19 +117,17 @@ object Scanner {
         val error: String? = null,
     )
 
-    private fun readPage(url: String): Page {
+    private suspend fun readPage(url: String): Page {
         var conn: HttpURLConnection? = null
         try {
-            conn =
-                Http.open(
-                    url,
-                    headers =
-                        mapOf(
-                            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                            "Accept-Language" to "en-US,en;q=0.9",
-                        ),
-                )
+            conn = Http.open(url, headers = Http.browserHeaders(referer = url))
             val code = conn.responseCode
+            // Some sites turn a plain HTTP client away whatever its headers say. The browser engine
+            // gets through those, so a refusal is tried again there before it is reported.
+            if (code == 403 || code == 503 || code == 429) {
+                val viaBrowser = WebFetch.text(url, origin = url)
+                if (!viaBrowser.isNullOrBlank()) return Page(url, viaBrowser)
+            }
             if (code !in 200..299) return Page(error = "The site answered HTTP $code.")
             val type = (conn.contentType ?: "").lowercase()
             val finalUrl = conn.url.toString()

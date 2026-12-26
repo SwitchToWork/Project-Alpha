@@ -77,23 +77,40 @@ object Sites {
  */
 /** One site PebbleFetch can read without opening its page. */
 private interface SiteResolver {
-    fun resolve(pageUrl: String): SiteResult
+    suspend fun resolve(pageUrl: String): SiteResult
 }
+
+/**
+ * Reads one of a site's URLs, the way its own page would ask for it.
+ *
+ * The headers are a browser's, and a site that still turns the request away — some check the engine
+ * rather than the headers — is asked again through the system browser engine ([WebFetch]).
+ */
+private suspend fun readSite(
+    url: String,
+    pageUrl: String,
+    json: Boolean = true,
+): String =
+    try {
+        Http.getText(url, headers = Http.browserHeaders(referer = pageUrl, json = json))
+    } catch (t: Throwable) {
+        WebFetch.text(url, origin = pageUrl) ?: throw t
+    }
 
 private object LiteApks : SiteResolver {
     private const val TOKEN_LIFE_SECONDS = 3 * 3600
 
-    override fun resolve(pageUrl: String): SiteResult {
+    override suspend fun resolve(pageUrl: String): SiteResult {
         try {
             val slug = slugOf(pageUrl) ?: return SiteResult(error = "That LiteAPKs link has no app name in it.")
             val origin = originOf(pageUrl)
 
-            val posts = JSONArray(Http.getText("$origin/wp-json/wp/v2/posts?slug=$slug"))
+            val posts = JSONArray(readSite("$origin/wp-json/wp/v2/posts?slug=$slug", pageUrl))
             if (posts.length() == 0) return SiteResult(error = "LiteAPKs has no post for “$slug”.")
             val id = posts.getJSONObject(0).optLong("id", 0)
             if (id == 0L) return SiteResult(error = "LiteAPKs returned no post id for “$slug”.")
 
-            val data = JSONObject(Http.getText("$origin/wp-json/v2/posts/$id")).optJSONObject("data")
+            val data = JSONObject(readSite("$origin/wp-json/v2/posts/$id", pageUrl)).optJSONObject("data")
                 ?: return SiteResult(error = "LiteAPKs returned an unexpected reply.")
             val title = data.optString("title", slug).ifBlank { slug }
             val size = data.optString("size", "")
@@ -119,7 +136,7 @@ private object LiteApks : SiteResolver {
             if (files.isEmpty()) return SiteResult(title, error = "LiteAPKs listed no files for “$title”.")
             return SiteResult(title = if (size.isBlank()) title else "$title · $size", files = files)
         } catch (t: Throwable) {
-            return SiteResult(error = t.message ?: t.javaClass.simpleName)
+            return SiteResult(error = refused(t.message))
         }
     }
 
@@ -177,7 +194,7 @@ private object GitHub : SiteResolver {
             "enterprise", "readme", "security", "site", "contact", "pulls", "issues",
         )
 
-    override fun resolve(pageUrl: String): SiteResult {
+    override suspend fun resolve(pageUrl: String): SiteResult {
         val match = REPO.find(pageUrl) ?: return SiteResult(error = "That is not a GitHub repository link.")
         val owner = match.groupValues[1]
         val repo = match.groupValues[2].removeSuffix(".git")
@@ -186,7 +203,8 @@ private object GitHub : SiteResolver {
             val body =
                 Http.getText(
                     "https://api.github.com/repos/$owner/$repo/releases?per_page=5",
-                    headers = mapOf("Accept" to "application/vnd.github+json"),
+                    headers = Http.browserHeaders(referer = pageUrl, json = true) +
+                        mapOf("Accept" to "application/vnd.github+json"),
                 )
             val releases = JSONArray(body)
             val files = ArrayList<SiteFile>()
@@ -216,7 +234,7 @@ private object GitHub : SiteResolver {
             if (files.isEmpty()) return SiteResult("$owner/$repo", error = "$owner/$repo has no release files to download.")
             return SiteResult(title = "$owner/$repo", files = files)
         } catch (t: Throwable) {
-            return SiteResult(error = t.message ?: t.javaClass.simpleName)
+            return SiteResult(error = refused(t.message))
         }
     }
 }
@@ -230,10 +248,10 @@ private object GitHub : SiteResolver {
 private object FDroid : SiteResolver {
     private val PKG = Regex("""f-droid\.org/(?:[a-z]{2}/)?packages/([A-Za-z0-9_.]+)""")
 
-    override fun resolve(pageUrl: String): SiteResult {
+    override suspend fun resolve(pageUrl: String): SiteResult {
         val pkg = PKG.find(pageUrl)?.groupValues?.get(1) ?: return SiteResult(error = "That F-Droid link has no package name in it.")
         try {
-            val root = JSONObject(Http.getText("https://f-droid.org/api/v1/packages/$pkg"))
+            val root = JSONObject(readSite("https://f-droid.org/api/v1/packages/$pkg", pageUrl))
             val suggested = root.optInt("suggestedVersionCode", 0)
             val packages = root.optJSONArray("packages") ?: JSONArray()
             val files = ArrayList<SiteFile>()
@@ -256,7 +274,17 @@ private object FDroid : SiteResolver {
             if (files.isEmpty()) return SiteResult(pkg, error = "F-Droid lists no builds for $pkg.")
             return SiteResult(title = pkg, files = files)
         } catch (t: Throwable) {
-            return SiteResult(error = t.message ?: t.javaClass.simpleName)
+            return SiteResult(error = refused(t.message))
         }
+    }
+}
+
+/** A refusal, said with the one thing that usually gets round it. */
+private fun refused(message: String?): String {
+    val base = message ?: "The site refused the request."
+    return if (base.contains("403") || base.contains("503")) {
+        "$base Open the link once in the Browser tab, then scan again."
+    } else {
+        base
     }
 }

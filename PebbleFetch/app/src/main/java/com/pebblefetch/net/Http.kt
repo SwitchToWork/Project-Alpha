@@ -1,5 +1,6 @@
 package com.pebblefetch.net
 
+import android.webkit.CookieManager
 import com.pebblefetch.core.Prefs
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -33,7 +34,38 @@ object Http {
         conn.setRequestProperty("User-Agent", userAgent())
         conn.setRequestProperty("Accept", "*/*")
         headers.forEach { (key, value) -> conn.setRequestProperty(key, value) }
+        // A site that has already been through the browser tab has its cookies there: send them, so
+        // a page that only answers a browser (a challenge cookie, a session) answers this too.
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        if (!cookie.isNullOrBlank() && !headers.containsKey("Cookie")) {
+            conn.setRequestProperty("Cookie", cookie)
+        }
         return conn
+    }
+
+    /**
+     * The headers a browser sends on a page load or a `fetch()`, so a site that looks for them finds
+     * them. [referer] is the page the request is made from; [json] switches the Accept and the
+     * Sec-Fetch pair to the ones a script's own request carries.
+     */
+    fun browserHeaders(
+        referer: String? = null,
+        json: Boolean = false,
+    ): Map<String, String> {
+        val headers = LinkedHashMap<String, String>()
+        headers["Accept"] =
+            if (json) {
+                "application/json, text/plain, */*"
+            } else {
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+            }
+        headers["Accept-Language"] = "en-US,en;q=0.9"
+        headers["Sec-Fetch-Dest"] = if (json) "empty" else "document"
+        headers["Sec-Fetch-Mode"] = if (json) "cors" else "navigate"
+        headers["Sec-Fetch-Site"] = "same-origin"
+        if (!json) headers["Upgrade-Insecure-Requests"] = "1"
+        if (!referer.isNullOrBlank()) headers["Referer"] = referer
+        return headers
     }
 
     /** Reads a reply's body, including the body of an error reply — that is where sites explain. */

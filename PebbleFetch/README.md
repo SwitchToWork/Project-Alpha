@@ -20,6 +20,9 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
   before anything is offered. The page card says how many were ignored.
 - **Downloads properly.** Resumable (`Range: bytes=N-`), pausable, cancellable, retryable, up to
   four at once, with a foreground-service notification while anything is moving.
+- **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
+  the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
+  headers) is asked again through the system WebView, which passes for a real browser.
 - **A browser tab that takes the adverts out.** A WebView with the same blocklist the scanner uses:
   every ad, tracker and analytics request is answered with an empty reply, so the advert's script
   never runs, and the boxes it would have filled are hidden afterwards by a stylesheet rule set. The

@@ -4,6 +4,7 @@ import android.app.Application
 import com.pebblefetch.core.Prefs
 import com.pebblefetch.net.Downloads
 import com.pebblefetch.net.Notifier
+import com.pebblefetch.net.WebFetch
 import com.pebblefetch.net.Torrents
 import com.pebblefetch.service.FetchService
 
@@ -15,6 +16,7 @@ class PebbleFetchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        WebFetch.init(this)
         Notifier.ensureChannels(this)
         Downloads.init(this)
         Torrents.init(this)
