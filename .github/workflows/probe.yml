@@ -1,0 +1,26 @@
+name: probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe liteapks
+        run: |
+          U="https://liteapks.com/wp-json/wp/v2/posts?slug=oneui-9-5-dark-icon-pack"
+          P="https://liteapks.com/oneui-9-5-dark-icon-pack.html"
+          UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+          UA2="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+          echo "== a: curl default"; curl -s -o /tmp/a -w "%{http_code} %{size_download}\n" -m 30 "$U"; head -c 200 /tmp/a; echo
+          echo "== b: chrome UA only"; curl -s -o /tmp/b -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" "$U"; head -c 200 /tmp/b; echo
+          echo "== c: chrome UA + accept */*"; curl -s -o /tmp/c -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: */*" "$U"; head -c 200 /tmp/c; echo
+          echo "== d: chrome UA + browser headers + referer"; curl -s -o /tmp/d -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/d; echo
+          echo "== e: full sec-fetch set"; curl -s -o /tmp/e -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" -H "Sec-Fetch-Dest: empty" -H "Sec-Fetch-Mode: cors" -H "Sec-Fetch-Site: same-origin" "$U"; head -c 200 /tmp/e; echo
+          echo "== f: http1.1 forced"; curl -s --http1.1 -o /tmp/f -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/f; echo
+          echo "== g: chrome 131 UA + browser headers"; curl -s -o /tmp/g -w "%{http_code} %{size_download}\n" -m 30 -A "$UA2" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/g; echo
+          echo "== h: page itself"; curl -s -o /tmp/h -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" "$P"; head -c 200 /tmp/h; echo
+          echo "== i: v2 post endpoint"; curl -s -o /tmp/i -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Referer: $P" "https://liteapks.com/wp-json/v2/posts/984802"; head -c 300 /tmp/i; echo
+          echo "== headers of the 403"; curl -s -D - -o /dev/null -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Referer: $P" "$U" | head -30
