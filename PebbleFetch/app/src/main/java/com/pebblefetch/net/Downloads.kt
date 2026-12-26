@@ -39,6 +39,8 @@ data class FetchTask(
     val pageUrl: String = "",
     val pageTitle: String = "",
     val mime: String = "",
+    /** Headers the file host insists on — a `Referer` for a site that signs its links. */
+    val headers: Map<String, String> = emptyMap(),
     val total: Long = 0,
     val done: Long = 0,
     val speed: Long = 0,
@@ -96,6 +98,7 @@ object Downloads {
         pageUrl: String = "",
         pageTitle: String = "",
         mime: String = "",
+        headers: Map<String, String> = emptyMap(),
     ): String {
         val id = UUID.randomUUID().toString()
         val clean = safeName(name.ifBlank { Http.fileName(url) })
@@ -109,6 +112,7 @@ object Downloads {
                 pageUrl = pageUrl,
                 pageTitle = pageTitle,
                 mime = mime,
+                headers = headers,
                 createdAt = System.currentTimeMillis(),
             )
         _tasks.value = _tasks.value + task
@@ -240,9 +244,12 @@ object Downloads {
         val part = partFile(task.id)
         part.parentFile?.mkdirs()
         val existing = if (part.exists()) part.length() else 0L
-        val headers = mutableMapOf("Accept" to "*/*")
+        // A link that is signed gets a fresh token now, not when it was found.
+        val (url, given) = Sites.prepare(task.url, task.headers)
+        val headers = given.toMutableMap()
+        headers["Accept"] = "*/*"
         if (existing > 0) headers["Range"] = "bytes=$existing-"
-        val conn = Http.open(task.url, headers = headers)
+        val conn = Http.open(url, headers = headers)
         try {
             val code = conn.responseCode
             if (code != 200 && code != 206 && code != 416) throw IOException("The site answered HTTP $code.")
@@ -295,7 +302,7 @@ object Downloads {
      * file. Encrypted playlists (AES-128 keys) are refused rather than guessed at.
      */
     private suspend fun runPlaylist(task: FetchTask) {
-        val text = fetchText(task.url)
+        val text = fetchText(task.url, task.headers)
         val urls = ArrayList<String>()
         var encrypted = false
         for (line in text.lines().map { it.trim() }) {
@@ -319,7 +326,7 @@ object Downloads {
         update(task.id) { it.copy(total = urls.size.toLong(), done = index.toLong()) }
         while (index < urls.size) {
             currentCoroutineContext().ensureActive()
-            part.appendBytes(fetchBytes(urls[index]))
+            part.appendBytes(fetchBytes(urls[index], task.headers))
             index++
             count.writeText(index.toString())
             update(task.id) { it.copy(done = index.toLong(), total = urls.size.toLong()) }
@@ -329,8 +336,11 @@ object Downloads {
         publish(task, part)
     }
 
-    private fun fetchText(url: String): String {
-        val conn = Http.open(url)
+    private fun fetchText(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String {
+        val conn = Http.open(url, headers = headers)
         try {
             val code = conn.responseCode
             if (code !in 200..299) throw IOException("The stream answered HTTP $code.")
@@ -340,8 +350,11 @@ object Downloads {
         }
     }
 
-    private fun fetchBytes(url: String): ByteArray {
-        val conn = Http.open(url)
+    private fun fetchBytes(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ByteArray {
+        val conn = Http.open(url, headers = headers)
         try {
             val code = conn.responseCode
             if (code !in 200..299) throw IOException("A segment answered HTTP $code.")
@@ -433,6 +446,13 @@ object Downloads {
         onActivityChanged?.invoke()
     }
 
+    private fun headersOf(o: JSONObject?): Map<String, String> {
+        if (o == null) return emptyMap()
+        val map = HashMap<String, String>()
+        for (key in o.keys()) map[key] = o.optString(key)
+        return map
+    }
+
     private fun persist() {
         if (!::app.isInitialized) return
         runCatching {
@@ -447,6 +467,7 @@ object Downloads {
                         .put("pageUrl", t.pageUrl)
                         .put("pageTitle", t.pageTitle)
                         .put("mime", t.mime)
+                        .put("headers", JSONObject(t.headers))
                         .put("total", t.total)
                         .put("done", t.done)
                         .put("status", t.status.name)
@@ -480,6 +501,7 @@ object Downloads {
                         pageUrl = o.optString("pageUrl"),
                         pageTitle = o.optString("pageTitle"),
                         mime = o.optString("mime"),
+                        headers = headersOf(o.optJSONObject("headers")),
                         total = o.optLong("total"),
                         done = o.optLong("done"),
                         // A download that was running when the app died goes back in the queue.

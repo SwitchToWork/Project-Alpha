@@ -1,0 +1,149 @@
+package com.pebblefetch.net
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
+import java.util.Base64
+
+/** A file a site resolver found, with the headers the file host insists on. */
+data class SiteFile(
+    val url: String,
+    val name: String,
+    val note: String = "",
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/** What a site resolver came back with. [error] is set instead of [files] when it could not read. */
+data class SiteResult(
+    val title: String = "",
+    val files: List<SiteFile> = emptyList(),
+    val error: String? = null,
+)
+
+/**
+ * The sites PebbleFetch can read straight from the source instead of from the page.
+ *
+ * A page that hides its file behind a countdown, a "please wait" screen and a stack of pop-unders is
+ * still just a front for an API that lists the real files. Where the site has one, a resolver here
+ * asks that API — two requests, no waiting screen, no adverts, no redirects, and a link to the file
+ * itself rather than to another page.
+ */
+object Sites {
+    private val liteapksHosts = setOf("liteapks.com", "www.liteapks.com")
+
+    /** True when [pageUrl] is on a site that has a resolver. */
+    fun matches(pageUrl: String): Boolean = hostOf(pageUrl) in liteapksHosts
+
+    /** Reads the site's own listing. Returns null for a site with no resolver. */
+    suspend fun resolve(pageUrl: String): SiteResult? {
+        if (hostOf(pageUrl) in liteapksHosts) return LiteApks.resolve(pageUrl)
+        return null
+    }
+
+    /**
+     * Makes a link downloadable right now.
+     *
+     * Some file hosts sign a link with a token that runs out: the token has to be minted when the
+     * download starts, not when the link was found. Anything that needs no signing is returned as
+     * it came in.
+     */
+    fun prepare(
+        url: String,
+        headers: Map<String, String>,
+    ): Pair<String, Map<String, String>> {
+        if (!headers.containsKey("Referer")) return url to headers
+        if (!url.contains("liteapks")) return url to headers
+        return LiteApks.sign(url) to headers
+    }
+
+    private fun hostOf(pageUrl: String): String = runCatching { URL(pageUrl).host.lowercase() }.getOrDefault("")
+}
+
+/**
+ * LiteAPKs.
+ *
+ * The site is a WordPress install with two JSON endpoints of its own: the slug of a post answers
+ * with the post's id, and the id answers with the app's versions and, under each one, the file's
+ * real address on the download host. The download host wants a token in the query string — the
+ * Unix time three hours ahead, base64'd twice — and the page as the `Referer`.
+ */
+private object LiteApks {
+    private const val TOKEN_LIFE_SECONDS = 3 * 3600
+
+    fun resolve(pageUrl: String): SiteResult {
+        try {
+            val slug = slugOf(pageUrl) ?: return SiteResult(error = "That LiteAPKs link has no app name in it.")
+            val origin = originOf(pageUrl)
+
+            val posts = JSONArray(Http.getText("$origin/wp-json/wp/v2/posts?slug=$slug"))
+            if (posts.length() == 0) return SiteResult(error = "LiteAPKs has no post for “$slug”.")
+            val id = posts.getJSONObject(0).optLong("id", 0)
+            if (id == 0L) return SiteResult(error = "LiteAPKs returned no post id for “$slug”.")
+
+            val data = JSONObject(Http.getText("$origin/wp-json/v2/posts/$id")).optJSONObject("data")
+                ?: return SiteResult(error = "LiteAPKs returned an unexpected reply.")
+            val title = data.optString("title", slug).ifBlank { slug }
+            val size = data.optString("size", "")
+            val versions = data.optJSONArray("versions") ?: JSONArray()
+
+            val files = ArrayList<SiteFile>()
+            for (i in 0 until versions.length()) {
+                val version = versions.optJSONObject(i) ?: continue
+                val label = version.optString("version", "").trim().ifBlank { "Version ${i + 1}" }
+                val downloads = version.optJSONArray("version_downloads") ?: continue
+                for (j in 0 until downloads.length()) {
+                    val link = downloads.optJSONObject(j)?.optString("version_download_link", "")?.trim().orEmpty()
+                    if (link.isEmpty()) continue
+                    files +=
+                        SiteFile(
+                            url = sign(link),
+                            name = nameOf(link),
+                            note = label,
+                            headers = mapOf("Referer" to pageUrl),
+                        )
+                }
+            }
+            if (files.isEmpty()) return SiteResult(title, error = "LiteAPKs listed no files for “$title”.")
+            return SiteResult(title = if (size.isBlank()) title else "$title · $size", files = files)
+        } catch (t: Throwable) {
+            return SiteResult(error = t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    /** Adds a fresh token to a download link, replacing any token it already carries. */
+    fun sign(link: String): String {
+        val clean = link.substringBefore("#").substringBefore("?token=")
+        val token = token()
+        return if (clean.contains("?")) "$clean&token=$token" else "$clean?token=$token"
+    }
+
+    private fun token(nowSeconds: Long = System.currentTimeMillis() / 1000): String {
+        val inner =
+            Base64.getEncoder()
+                .encodeToString((nowSeconds + TOKEN_LIFE_SECONDS).toString().toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder()
+            .encodeToString(inner.toByteArray(Charsets.UTF_8))
+            .replace("=", "%3D")
+    }
+
+    /** The slug is the last path segment without its `.html`. */
+    private fun slugOf(pageUrl: String): String? {
+        val path = runCatching { URL(pageUrl).path }.getOrNull() ?: return null
+        val last = path.trimEnd('/').substringAfterLast('/')
+        return last.substringBefore('.').takeIf { it.isNotBlank() }
+    }
+
+    private fun originOf(pageUrl: String): String {
+        val url = URL(pageUrl)
+        val port = if (url.port > 0) ":${url.port}" else ""
+        return "${url.protocol}://${url.host}$port"
+    }
+
+    /** The file's name, from the last path segment of the link. */
+    private fun nameOf(link: String): String {
+        val path = link.substringBefore('#').substringBefore('?')
+        val segment = path.substringAfterLast('/')
+        val decoded = runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
+        return decoded.ifBlank { "file.apk" }
+    }
+}

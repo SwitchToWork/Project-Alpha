@@ -20,6 +20,12 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
   before anything is offered. The page card says how many were ignored.
 - **Downloads properly.** Resumable (`Range: bytes=N-`), pausable, cancellable, retryable, up to
   four at once, with a foreground-service notification while anything is moving.
+- **Reads known sites from the source.** Where a site has an API of its own, the app asks it instead
+  of the page: the file's real address, in two requests, with no countdown, no "please wait" screen
+  and no adverts in between. The one wired in today is **liteapks.com** — paste
+  `https://liteapks.com/<app>.html` and the versions list comes back as plain files, each signed with
+  a fresh token when the download starts. Pages that lead on through a meta refresh or a script
+  redirect are followed for up to two hops.
 - **Handles HLS.** A `.m3u8` playlist is fetched segment by segment into one `.ts` file. Encrypted
   playlists (AES-128 keys) are refused — PebbleFetch does not break DRM.
 - **Publishes only finished files.** A download is written to a `.part` file in the app's cache and
@@ -55,6 +61,7 @@ app/src/main/java/com/pebblefetch/
   net/Http.kt              HttpURLConnection wrapper: UA, timeouts, URL resolving
   net/LinkKind.kt          video / stream / audio / image / file
   net/AdBlock.kt           the ad, tracker and analytics blocklist
+  net/Sites.kt             site resolvers: reads a site's own API (liteapks.com) and signs its links
   net/Scanner.kt           reads a page and lists the files it is hiding
   net/Downloads.kt         the queue and the download engine (Range resume, HLS)
   net/Notifier.kt          notifications

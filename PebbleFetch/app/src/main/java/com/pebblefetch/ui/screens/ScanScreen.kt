@@ -227,8 +227,12 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
                             Text(
                                 text =
                                     buildString {
-                                        append(result.pageUrl.removePrefix("https://").removePrefix("http://").take(60))
-                                        if (result.ignored > 0) append(" · ${result.ignored} ad links ignored")
+                                        if (result.resolved) {
+                                            append("Read from the site's own API — no waiting page, no adverts")
+                                        } else {
+                                            append(result.pageUrl.removePrefix("https://").removePrefix("http://").take(60))
+                                            if (result.ignored > 0) append(" · ${result.ignored} ad links ignored")
+                                        }
                                     },
                                 style = PebbleType.caption,
                                 color = pal.muted,
@@ -272,6 +276,7 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
                                     kind = item.kind,
                                     pageUrl = result.pageUrl,
                                     pageTitle = result.title,
+                                    headers = item.headers,
                                 )
                                 toast("Added ${item.label} to the queue", ToastTone.Ok)
                             },

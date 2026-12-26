@@ -14,6 +14,8 @@ data class FoundLink(
     val label: String,
     val host: String,
     val note: String = "",
+    /** Headers the file host insists on — a `Referer` for a site that signs its links. */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** What one scan came back with. [error] is set instead of [items] when the page could not be read. */
@@ -24,6 +26,8 @@ data class ScanResult(
     val ignored: Int = 0,
     val direct: Boolean = false,
     val error: String? = null,
+    /** True when the files came from the site's own API rather than from the page's HTML. */
+    val resolved: Boolean = false,
 )
 
 /**
@@ -32,6 +36,9 @@ data class ScanResult(
  * Nothing is downloaded here: the scanner fetches the page's HTML, keeps every link that names a
  * file — from `<video src>`, from Open Graph tags, and from the inline scripts the page's own player
  * reads — drops the ad and tracker hosts, and hands back a list for the user to pick from.
+ *
+ * A page that leads nowhere useful is followed through up to two meta-refresh or script redirects,
+ * because on an ad-filled site the file is usually one hop past the page you were given.
  */
 object Scanner {
     private val TITLE = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -41,13 +48,67 @@ object Scanner {
     private val ATTR = Regex("""([\w:.-]+)\s*=\s*["']([^"']*)["']""")
     private val ATTR_URL = Regex("""(?:src|href|data-src|data-file|data-url|data-video|data-href|poster|content)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val ANY_URL = Regex("""https?:(?:\\?/){2}[^\s"'<>]+""")
+    private val META_REFRESH =
+        Regex("""<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["'][^"']*url\s*=\s*([^"'>\s]+)""", RegexOption.IGNORE_CASE)
+    private val JS_REDIRECT =
+        Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']|location\.replace\(\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val ORDER = mapOf(LinkKind.VIDEO to 0, LinkKind.PLAYLIST to 1, LinkKind.AUDIO to 2, LinkKind.IMAGE to 3, LinkKind.FILE to 4)
 
     suspend fun scan(input: String): ScanResult = withContext(Dispatchers.IO) { scanNow(input) }
 
-    private fun scanNow(input: String): ScanResult {
-        val url = normalize(input)
-            ?: return ScanResult(input, error = "That is not a link. Paste one that starts with http.")
+    private suspend fun scanNow(input: String): ScanResult {
+        var url =
+            normalize(input)
+                ?: return ScanResult(input, error = "That is not a link. Paste one that starts with http.")
+        var siteError: String? = null
+        var hops = 0
+        while (true) {
+            // A site with an API of its own is asked there first: two requests, no waiting screen,
+            // no adverts, and the file's real address rather than a link to another page.
+            if (hops == 0 && Sites.matches(url)) {
+                val site = Sites.resolve(url)
+                if (site != null && site.error == null && site.files.isNotEmpty()) {
+                    val items =
+                        site.files.map { file ->
+                            FoundLink(
+                                url = file.url,
+                                kind = LinkKind.of(file.url),
+                                label = file.name,
+                                host = Http.host(file.url),
+                                note = file.note,
+                                headers = file.headers,
+                            )
+                        }
+                    return ScanResult(pageUrl = url, title = site.title, items = items, resolved = true)
+                }
+                siteError = site?.error
+            }
+
+            val page = readPage(url)
+            if (page.error != null) return ScanResult(url, error = siteError ?: page.error)
+            page.direct?.let { return it }
+
+            val result = parse(page.url, page.html)
+            if (result.items.isNotEmpty() || siteError != null || hops >= 2) {
+                return if (result.items.isEmpty() && siteError != null) ScanResult(url, error = siteError) else result
+            }
+
+            // Nothing on this page. A meta refresh or a script redirect may be the way through.
+            val next = redirectOf(page.html) ?: return result
+            url = next
+            hops++
+        }
+    }
+
+    /** What one fetch of a URL gave back: a page's HTML, or a direct file, or why neither. */
+    private class Page(
+        val url: String = "",
+        val html: String = "",
+        val direct: ScanResult? = null,
+        val error: String? = null,
+    )
+
+    private fun readPage(url: String): Page {
         var conn: HttpURLConnection? = null
         try {
             conn =
@@ -60,7 +121,7 @@ object Scanner {
                         ),
                 )
             val code = conn.responseCode
-            if (code !in 200..299) return ScanResult(url, error = "The site answered HTTP $code.")
+            if (code !in 200..299) return Page(error = "The site answered HTTP $code.")
             val type = (conn.contentType ?: "").lowercase()
             val finalUrl = conn.url.toString()
             val isPage = type.contains("html") || type.contains("xml") || type.isEmpty()
@@ -68,25 +129,29 @@ object Scanner {
                 // The link itself is the file: no page to read.
                 val name = Http.fileName(finalUrl)
                 val size = conn.contentLengthLong
-                return ScanResult(
-                    pageUrl = finalUrl,
-                    title = name,
-                    items =
-                        listOf(
-                            FoundLink(
-                                url = finalUrl,
-                                kind = LinkKind.of(finalUrl, type),
-                                label = name,
-                                host = Http.host(finalUrl),
-                                note = if (size > 0) Fmt.size(size) else "Direct file",
-                            ),
+                return Page(
+                    url = finalUrl,
+                    direct =
+                        ScanResult(
+                            pageUrl = finalUrl,
+                            title = name,
+                            items =
+                                listOf(
+                                    FoundLink(
+                                        url = finalUrl,
+                                        kind = LinkKind.of(finalUrl, type),
+                                        label = name,
+                                        host = Http.host(finalUrl),
+                                        note = if (size > 0) Fmt.size(size) else "Direct file",
+                                    ),
+                                ),
+                            direct = true,
                         ),
-                    direct = true,
                 )
             }
-            return parse(finalUrl, Http.read(conn))
+            return Page(finalUrl, Http.read(conn))
         } catch (t: Throwable) {
-            return ScanResult(url, error = t.message ?: t.javaClass.simpleName)
+            return Page(error = t.message ?: t.javaClass.simpleName)
         } finally {
             runCatching { conn?.disconnect() }
         }
@@ -153,6 +218,19 @@ object Scanner {
                 .sortedWith(compareBy({ ORDER[it.kind] ?: 9 }, { it.label.lowercase() }))
                 .take(80)
         return ScanResult(pageUrl = pageUrl, title = title, items = items, ignored = ignored)
+    }
+
+    /** The next URL a page sends the browser to, if it sends it anywhere. */
+    private fun redirectOf(html: String): String? {
+        META_REFRESH.find(html)?.groupValues?.getOrNull(1)?.let { raw ->
+            val link = unescape(raw.trim().trim('"', '\''))
+            if (link.startsWith("http")) return link
+        }
+        JS_REDIRECT.find(html)?.let { m ->
+            val link = unescape(m.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: "")
+            if (link.startsWith("http")) return link
+        }
+        return null
     }
 
     private fun normalize(input: String): String? {

@@ -57,6 +57,21 @@ object Http {
         return out.toString(Charsets.UTF_8.name())
     }
 
+    /** One GET whose body is wanted whole — the JSON the site resolvers read. */
+    fun getText(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String {
+        val conn = open(url, headers = headers)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw java.io.IOException("The site answered HTTP $code.")
+            return read(conn)
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
     fun host(url: String): String = runCatching { URL(url).host }.getOrDefault("").removePrefix("www.")
 
     /** A file name from a link's last path segment, cleaned so it can be saved. */
