@@ -1,5 +1,6 @@
 package com.pebblefetch.net
 
+import android.content.Context
 import android.webkit.CookieManager
 import com.pebblefetch.core.Prefs
 import java.io.ByteArrayOutputStream
@@ -15,11 +16,32 @@ import java.net.URLDecoder
  * always ask a site the same way.
  */
 object Http {
-    /** The browser string sent when the user has not set one of their own. */
+    /** The browser string used when the device's own cannot be read. */
     const val UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
-    fun userAgent(): String = Prefs.userAgent.ifBlank { UA }
+    /**
+     * The device's own browser string, read once at start-up.
+     *
+     * A WebView that claims a Chrome version it is not gets challenged over and over by the bot
+     * checks, and a cookie won in the browser tab is only valid for the string it was won with. So
+     * the app wears the browser the phone actually has, and every request — the plain HTTP client
+     * and the WebView alike — carries the same one.
+     */
+    @Volatile
+    private var deviceUa: String = UA
+
+    fun detectUa(context: Context) {
+        val raw = runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }.getOrNull() ?: return
+        val clean =
+            raw.replace(Regex(""" Build/[^;)]+"""), "")
+                .replace("; wv", "")
+                .replace("Version/4.0 ", "")
+                .trim()
+        if (clean.startsWith("Mozilla/")) deviceUa = clean
+    }
+
+    fun userAgent(): String = Prefs.userAgent.ifBlank { deviceUa }
 
     fun open(
         url: String,
@@ -122,10 +144,32 @@ object Http {
         val conn = open(url, headers = headers)
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw java.io.IOException("The site answered HTTP $code.")
+            if (code !in 200..299) {
+                // The body says which kind of refusal it is: a bot check is a page, not an error.
+                val body = runCatching { read(conn, 32 * 1024) }.getOrDefault("")
+                throw java.io.IOException(refusal(code, body))
+            }
             return read(conn)
         } finally {
             runCatching { conn.disconnect() }
+        }
+    }
+
+    /** An error line that names what actually refused the request. */
+    fun refusal(
+        code: Int,
+        body: String = "",
+    ): String {
+        val challenge =
+            body.contains("Just a moment") ||
+                body.contains("cf-chl") ||
+                body.contains("Attention Required") ||
+                body.contains("Checking your browser") ||
+                body.contains("Enable JavaScript and cookies")
+        return if (challenge) {
+            "The site's bot check answered HTTP $code (Cloudflare challenge)."
+        } else {
+            "The site answered HTTP $code."
         }
     }
 

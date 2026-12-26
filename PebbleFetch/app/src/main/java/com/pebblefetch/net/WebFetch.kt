@@ -30,7 +30,7 @@ import kotlin.coroutines.resume
  * nothing is blocked by CORS), and hands the body back as a string.
  *
  * A challenge page ("Just a moment…") is given time to solve itself and the request is tried again,
- * up to three times, because the cookie the challenge sets is what makes the next try succeed.
+ * up to five times, because the cookie the challenge sets is what makes the next try succeed.
  */
 object WebFetch {
     private var app: Context? = null
@@ -48,7 +48,7 @@ object WebFetch {
         origin: String,
     ): String? {
         val ctx = app ?: return null
-        return withTimeoutOrNull(40_000) {
+        return withTimeoutOrNull(60_000) {
             withContext(Dispatchers.Main) {
                 fetch(ctx, url, origin)
             }
@@ -101,7 +101,7 @@ object WebFetch {
                                     value.contains("cf-chl") ||
                                     value.contains("Attention Required") ||
                                     value.contains("Checking your browser")
-                            if ((refused || challenge) && attempts.incrementAndGet() <= 3) {
+                            if ((refused || challenge) && attempts.incrementAndGet() <= 5) {
                                 // The challenge is still solving itself; ask again in a moment.
                                 handler.postDelayed({ attempt() }, 2_500)
                             } else {

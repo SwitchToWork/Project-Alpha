@@ -26,6 +26,12 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
 - **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
   the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
   headers) is asked again through the system WebView, which passes for a real browser.
+- **One-handed.** The Scan field and its buttons sit at the foot of the page, above the nav bar; the
+  Browser's address field and its back / forward / reload / go buttons do the same, and the files a
+  page holds open in a sheet from the bottom.
+- **Wears the phone's own browser string.** The User-Agent is read from the device's WebView at
+  start-up, so the app claims the Chrome it really is and the cookie a challenge sets is valid for
+  the same string everywhere.
 - **A browser tab that takes the adverts out.** A WebView with the same blocklist the scanner uses:
   every ad, tracker and analytics request is answered with an empty reply, so the advert's script
   never runs, and the boxes it would have filled are hidden afterwards by a stylesheet rule set. The

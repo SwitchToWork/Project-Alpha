@@ -81,7 +81,10 @@ private val LINK = Regex("""https?://[^\s"']+""")
  * button.
  */
 @Composable
-fun ScanScreen(toast: (String, ToastTone) -> Unit) {
+fun ScanScreen(
+    toast: (String, ToastTone) -> Unit,
+    onOpenBrowser: (String) -> Unit,
+) {
     val pal = pebble
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -157,57 +160,16 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
 
     val result = ScanState.result
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = PebbleDim.navClearance + 16.dp),
+        contentPadding = PaddingValues(bottom = PebbleDim.navClearance + 190.dp),
     ) {
         item {
             PebbleTopBar(
                 eyebrow = if (result != null) "${result.items.size} links" else "Paste a link",
                 title = "PebbleFetch",
             )
-        }
-
-        item {
-            Column(Modifier.padding(horizontal = PebbleDim.gutter)) {
-                PebbleCard {
-                    Column(Modifier.padding(PebbleDim.cardPad)) {
-                        PebbleTextField(
-                            value = ScanState.url,
-                            onValueChange = { ScanState.url = it },
-                            placeholder = "https://a-page, several links, or a magnet:",
-                            leading = PebbleIcons.Link,
-                            onSubmit = { runScan() },
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PebblePrimaryButton(
-                                text = "Scan",
-                                icon = PebbleIcons.Search,
-                                onClick = { runScan() },
-                                enabled = !ScanState.scanning,
-                                modifier = Modifier.weight(1f),
-                            )
-                            PebbleSecondaryButton(
-                                text = "Paste",
-                                icon = PebbleIcons.ContentCopy,
-                                onClick = {
-                                    val text = readClipboard(context)
-                                    val link = text?.let { LINK.find(it)?.value }
-                                    if (link == null) {
-                                        toast("Nothing that looks like a link on the clipboard", ToastTone.Bad)
-                                    } else {
-                                        ScanState.url = link
-                                        toast("Link pasted", ToastTone.Ok)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
         }
 
         if (ScanState.scanning) {
@@ -233,6 +195,14 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
                             Text("Could not read that page", style = PebbleType.row, color = pal.danger)
                             Spacer(Modifier.height(4.dp))
                             Text(ScanState.error, style = PebbleType.body, color = pal.muted)
+                            if (ScanState.error.contains("403") || ScanState.error.contains("bot check")) {
+                                Spacer(Modifier.height(12.dp))
+                                PebblePrimaryButton(
+                                    text = "Open it in the Browser tab",
+                                    icon = PebbleIcons.Globe,
+                                    onClick = { onOpenBrowser(ScanState.url) },
+                                )
+                            }
                         }
                     }
                 }
@@ -313,6 +283,65 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
                 }
             }
         }
+    }
+
+    // The command bar: the field and the two buttons, at the foot of the page where the thumb is.
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(bottom = PebbleDim.navClearance),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(androidx.compose.ui.graphics.Color.Transparent, pebble.bg),
+                    ),
+                ),
+        )
+        Column(Modifier.background(pebble.bg).padding(horizontal = PebbleDim.gutter)) {
+            PebbleCard {
+                Column(Modifier.padding(PebbleDim.cardPad)) {
+                    PebbleTextField(
+                        value = ScanState.url,
+                        onValueChange = { ScanState.url = it },
+                        placeholder = "https://a-page, several links, or a magnet:",
+                        leading = PebbleIcons.Link,
+                        onSubmit = { runScan() },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PebblePrimaryButton(
+                            text = "Scan",
+                            icon = PebbleIcons.Search,
+                            onClick = { runScan() },
+                            enabled = !ScanState.scanning,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PebbleSecondaryButton(
+                            text = "Paste",
+                            icon = PebbleIcons.ContentCopy,
+                            onClick = {
+                                val text = readClipboard(context)
+                                val link = text?.let { LINK.find(it)?.value }
+                                if (link == null) {
+                                    toast("Nothing that looks like a link on the clipboard", ToastTone.Bad)
+                                } else {
+                                    ScanState.url = link
+                                    toast("Link pasted", ToastTone.Ok)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
     }
 }
 
