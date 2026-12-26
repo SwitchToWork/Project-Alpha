@@ -1,0 +1,298 @@
+package com.pebblefetch.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pebblefetch.core.Fmt
+import com.pebblefetch.net.DownloadStatus
+import com.pebblefetch.net.Downloads
+import com.pebblefetch.net.FetchTask
+import com.pebblefetch.ui.pebble.PebbleCard
+import com.pebblefetch.ui.pebble.PebbleDim
+import com.pebblefetch.ui.pebble.PebbleEmptyState
+import com.pebblefetch.ui.pebble.PebbleIcons
+import com.pebblefetch.ui.pebble.PebblePill
+import com.pebblefetch.ui.pebble.PebblePopIn
+import com.pebblefetch.ui.pebble.PebbleProgressBar
+import com.pebblefetch.ui.pebble.PebbleProgressRing
+import com.pebblefetch.ui.pebble.PebbleRoundButton
+import com.pebblefetch.ui.pebble.PebbleSpinner
+import com.pebblefetch.ui.pebble.PebbleTopBar
+import com.pebblefetch.ui.pebble.ToastTone
+import com.pebblefetch.ui.theme.PebbleType
+import com.pebblefetch.ui.theme.pebble
+
+/**
+ * The Downloads page: everything the queue holds, newest state first.
+ *
+ * A running row shows a ring, a bar, the speed and the time left; a paused row says how much is
+ * already on disk; a finished row opens the file. The queue itself lives in [Downloads], so leaving
+ * this page — or the app — does not stop anything.
+ */
+@Composable
+fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
+    val pal = pebble
+    val context = LocalContext.current
+    val tasks by Downloads.tasks.collectAsStateWithLifecycle()
+
+    val active = tasks.count { it.active }
+    val done = tasks.count { it.status == DownloadStatus.DONE }
+
+    fun open(task: FetchTask) {
+        val uri = Uri.parse(task.savedUri)
+        val intent =
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        runCatching { context.startActivity(intent) }
+            .onFailure { toast("No app can open that file", ToastTone.Bad) }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = PebbleDim.navClearance + 16.dp),
+    ) {
+        item {
+            PebbleTopBar(
+                eyebrow = when {
+                    tasks.isEmpty() -> "Nothing queued"
+                    active > 0 -> "$active downloading"
+                    else -> "${tasks.size} in the list"
+                },
+                title = "Downloads",
+                actions = {
+                    if (tasks.any { it.finished }) {
+                        PebbleRoundButton(
+                            icon = PebbleIcons.Close,
+                            description = "Clear finished",
+                            onClick = { Downloads.clearFinished() },
+                            iconSize = 18.dp,
+                        )
+                    }
+                },
+            )
+        }
+
+        if (tasks.isEmpty()) {
+            item {
+                PebbleEmptyState(
+                    icon = PebbleIcons.Download,
+                    title = "Nothing downloading",
+                    body = "Scan a link on the Scan page and tap the download button on anything it finds.",
+                    modifier = Modifier.padding(horizontal = PebbleDim.gutter),
+                )
+            }
+        } else {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PebbleDim.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StatTile("$active", "Downloading", Modifier.weight(1f))
+                    StatTile("$done", "Finished", Modifier.weight(1f))
+                    StatTile("${tasks.size}", "In the list", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
+                Box(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 5.dp)) {
+                    PebblePopIn(index = index) {
+                        TaskCard(
+                            task = task,
+                            onPause = { Downloads.pause(task.id) },
+                            onResume = { Downloads.resume(task.id) },
+                            onCancel = { Downloads.cancel(task.id) },
+                            onRemove = { Downloads.remove(task.id) },
+                            onOpen = { open(task) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    PebbleCard(modifier) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(value, style = PebbleType.stat, color = pebble.ink)
+            Text(label, style = PebbleType.statLabel, color = pebble.muted)
+        }
+    }
+}
+
+@Composable
+private fun TaskCard(
+    task: FetchTask,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val pal = pebble
+    PebbleCard {
+        Column(
+            Modifier
+                .animateContentSize()
+                .padding(horizontal = PebbleDim.cardPad, vertical = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ExtTile(task.name)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        task.name,
+                        style = PebbleType.row,
+                        color = pal.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle(task),
+                        style = PebbleType.body,
+                        color = if (task.status == DownloadStatus.ERROR) pal.danger else pal.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                when (task.status) {
+                    DownloadStatus.RUNNING ->
+                        PebbleProgressRing(task.fraction, size = 42.dp, stroke = 4.dp) {
+                            Text("${(task.fraction * 100).toInt()}%", style = PebbleType.tab, color = pal.ink)
+                        }
+                    DownloadStatus.QUEUED -> PebbleSpinner(size = 20.dp)
+                    DownloadStatus.PAUSED ->
+                        PebbleRoundButton(
+                            icon = PebbleIcons.Play,
+                            description = "Resume",
+                            onClick = onResume,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                    DownloadStatus.DONE ->
+                        PebbleRoundButton(
+                            icon = PebbleIcons.Check,
+                            description = "Open",
+                            onClick = onOpen,
+                            filled = true,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                    DownloadStatus.ERROR, DownloadStatus.CANCELLED ->
+                        PebbleRoundButton(
+                            icon = PebbleIcons.Refresh,
+                            description = "Retry",
+                            onClick = onResume,
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                }
+            }
+
+            if (task.status == DownloadStatus.RUNNING) {
+                Spacer(Modifier.height(12.dp))
+                PebbleProgressBar(task.fraction)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (task.status) {
+                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
+                        PebblePill("Pause", onClick = onPause, icon = PebbleIcons.Pause)
+                        PebblePill("Cancel", onClick = onCancel, icon = PebbleIcons.Close)
+                    }
+                    DownloadStatus.PAUSED -> {
+                        PebblePill("Resume", onClick = onResume, selected = true, icon = PebbleIcons.Play)
+                        PebblePill("Cancel", onClick = onCancel, icon = PebbleIcons.Close)
+                    }
+                    DownloadStatus.DONE -> {
+                        PebblePill("Open", onClick = onOpen, selected = true, icon = PebbleIcons.Folder)
+                        PebblePill("Clear", onClick = onRemove, icon = PebbleIcons.Trash)
+                    }
+                    DownloadStatus.ERROR, DownloadStatus.CANCELLED -> {
+                        PebblePill("Retry", onClick = onResume, icon = PebbleIcons.Refresh)
+                        PebblePill("Clear", onClick = onRemove, icon = PebbleIcons.Trash)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun subtitle(task: FetchTask): String =
+    when (task.status) {
+        DownloadStatus.QUEUED -> "Waiting in the queue"
+        DownloadStatus.RUNNING ->
+            if (task.segments) {
+                "${task.done} of ${task.total} segments"
+            } else {
+                buildString {
+                    append(Fmt.size(task.done))
+                    if (task.total > 0) append(" of ${Fmt.size(task.total)}")
+                    if (task.speed > 0) append(" · ${Fmt.speed(task.speed)}")
+                    if (task.eta > 0) append(" · ${Fmt.eta(task.eta)}")
+                }
+            }
+        DownloadStatus.PAUSED ->
+            if (task.total > 0) "Paused at ${Fmt.percent(task.done, task.total)}%" else "Paused"
+        DownloadStatus.DONE ->
+            if (task.savedName.isNotBlank()) "Saved to Downloads/PebbleFetch/${task.savedName}" else "Saved to Downloads/PebbleFetch"
+        DownloadStatus.ERROR -> task.error.ifBlank { "The download failed" }
+        DownloadStatus.CANCELLED -> "Cancelled"
+    }
+
+@Composable
+private fun ExtTile(name: String) {
+    val pal = pebble
+    Box(
+        Modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(PebbleDim.tile))
+            .background(pal.soft),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            Fmt.kindOf(name),
+            style = PebbleType.label,
+            color = pal.accentDeep,
+            maxLines = 1,
+        )
+    }
+}

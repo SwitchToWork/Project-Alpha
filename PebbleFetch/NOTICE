@@ -1,0 +1,14 @@
+PebbleFetch
+Copyright (C) 2026 SwitchToWork
+
+This app is built on the Pebble design system: its palette roles, its type scale, its three
+corner radii and its component vocabulary are taken from Uplixa and PebbleTube, so a page here
+is drawn the same way a page in either of them is.
+
+  Uplixa — Copyright (C) 2026 SwitchToWork — GPL-3.0
+  PebbleTube — Copyright (C) 2026 Convx Project — GPL-3.0
+  OneGit Sans (res/font/onegit_sans.ttf) — bundled with PebbleTube
+  Material Symbols Rounded icon paths (ui/pebble/PebbleIcons.kt) — Apache License 2.0,
+    from google/material-design-icons
+
+The scanner, the download queue and the HLS fetcher are PebbleFetch's own.

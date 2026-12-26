@@ -1,0 +1,71 @@
+# PebbleFetch
+
+A downloader for the pages that do not want to be downloaded from: sketchy, ad-filled, tracker-laden
+sites whose real file is buried under three pop-unders and a cookie wall.
+
+Paste a link — or share one into PebbleFetch from any app — and it reads the page, drops the ad and
+tracker links, and lists the actual files underneath: video, audio, images, HLS streams and plain
+files. Tap the one you want; it downloads into `Downloads/PebbleFetch`.
+
+Built on the Pebble design system, the same one Uplixa and PebbleTube are drawn in: the palettes,
+the type scale and the components are shared, so PebbleFetch looks like the rest of the family.
+
+## What it does
+
+- **Reads a page once.** The HTML is fetched as a browser would fetch it, then searched for files:
+  `<video>`, `<audio>` and `<source>` tags, Open Graph and Twitter cards, every `src`/`href`/`data-*`
+  attribute, and the escaped URLs inside the page's own inline scripts.
+- **Leaves the adverts out.** Known ad, tracker and analytics hosts, and ad-shaped paths
+  (`/ads/`, `pagead`, `prebid`, `popunder`, pixels and beacons) are dropped while the page is read,
+  before anything is offered. The page card says how many were ignored.
+- **Downloads properly.** Resumable (`Range: bytes=N-`), pausable, cancellable, retryable, up to
+  four at once, with a foreground-service notification while anything is moving.
+- **Handles HLS.** A `.m3u8` playlist is fetched segment by segment into one `.ts` file. Encrypted
+  playlists (AES-128 keys) are refused — PebbleFetch does not break DRM.
+- **Publishes only finished files.** A download is written to a `.part` file in the app's cache and
+  moved into `Downloads/PebbleFetch` through MediaStore when it is complete, so nothing half-written
+  ever shows up in the gallery or a file manager.
+- **Looks like Pebble.** Twenty palettes (light, dark and true-black variants), an accent override,
+  the OneGit Sans type scale, and the same cards, pills, sheets and floating nav bar.
+
+## What it does not do
+
+- It does not sign in to anything, pay for anything, or remove copy protection.
+- It downloads only what the page serves to anyone who opens it in a browser.
+
+## Building
+
+Requires JDK 17 and the Android SDK (compile SDK 37, min SDK 26).
+
+```
+./gradlew assembleDebug
+```
+
+The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. The `Build APK` GitHub Actions workflow
+does the same on every push and uploads both the debug and the unsigned release APK as artifacts.
+
+## Layout
+
+```
+app/src/main/java/com/pebblefetch/
+  PebbleFetchApp.kt        wires Prefs, the queue and the service
+  MainActivity.kt          one activity; shares and opened links go to LinkInbox
+  core/Prefs.kt            settings store (look, fetching rules)
+  core/Fmt.kt              sizes, speeds, times, percentages
+  net/Http.kt              HttpURLConnection wrapper: UA, timeouts, URL resolving
+  net/LinkKind.kt          video / stream / audio / image / file
+  net/AdBlock.kt           the ad, tracker and analytics blocklist
+  net/Scanner.kt           reads a page and lists the files it is hiding
+  net/Downloads.kt         the queue and the download engine (Range resume, HLS)
+  net/Notifier.kt          notifications
+  service/FetchService.kt  foreground service that keeps the process alive
+  ui/App.kt                root: tabs, nav bar, toasts, About overlay
+  ui/screens/              Scan, Downloads, Settings, About
+  ui/theme/                the Pebble palette, type scale and shapes
+  ui/pebble/               the Pebble components and icons
+```
+
+## Credits
+
+The Pebble design system (palettes, type scale, components, icons) comes from Uplixa and PebbleTube
+by the same author. PebbleFetch (C) 2026, GPL-3.0.
