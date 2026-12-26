@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +59,7 @@ import com.pebblefetch.ui.pebble.PebbleSheetTitle
 import com.pebblefetch.ui.pebble.PebbleTextField
 import com.pebblefetch.ui.pebble.PebbleRoundButton
 import com.pebblefetch.ui.pebble.PebbleSpinner
+import com.pebblefetch.ui.pebble.PebbleTextField
 import com.pebblefetch.ui.pebble.PebbleTopBar
 import com.pebblefetch.ui.pebble.ToastTone
 import com.pebblefetch.ui.theme.PebbleType
@@ -77,9 +80,21 @@ fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
     val torrents by Torrents.tasks.collectAsStateWithLifecycle()
     var showMagnet by remember { mutableStateOf(false) }
     var magnetDraft by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(QueueFilter.ALL) }
 
     val active = tasks.count { it.active }
     val done = tasks.count { it.status == DownloadStatus.DONE }
+    val shown =
+        tasks.filter { task ->
+            (query.isBlank() || task.name.contains(query.trim(), ignoreCase = true)) &&
+                when (filter) {
+                    QueueFilter.ALL -> true
+                    QueueFilter.ACTIVE -> task.active || task.status == DownloadStatus.PAUSED
+                    QueueFilter.DONE -> task.status == DownloadStatus.DONE
+                    QueueFilter.FAILED -> task.status == DownloadStatus.ERROR || task.status == DownloadStatus.CANCELLED
+                }
+        }
 
     fun open(task: FetchTask) {
         val uri = Uri.parse(task.savedUri)
@@ -138,10 +153,57 @@ fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
                     StatTile("$done", "Finished", Modifier.weight(1f))
                     StatTile("${tasks.size}", "In the list", Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
-            itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
+            item {
+                Column(Modifier.padding(horizontal = PebbleDim.gutter)) {
+                    PebbleTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Search the queue",
+                        leading = PebbleIcons.Search,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QueueFilter.entries.forEach { option ->
+                            PebblePill(
+                                text = option.label,
+                                onClick = { filter = option },
+                                selected = filter == option,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (tasks.any { it.active }) {
+                            PebblePill("Pause all", onClick = { Downloads.pauseAll() }, icon = PebbleIcons.Pause)
+                        }
+                        if (tasks.any { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.ERROR || it.status == DownloadStatus.CANCELLED }) {
+                            PebblePill("Resume all", onClick = { Downloads.resumeAll() }, selected = true, icon = PebbleIcons.Play)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
+            if (shown.isEmpty()) {
+                item {
+                    Text(
+                        "Nothing matches that.",
+                        style = PebbleType.body,
+                        color = pal.muted,
+                        modifier = Modifier.padding(horizontal = PebbleDim.gutter, vertical = 8.dp),
+                    )
+                }
+            }
+
+            itemsIndexed(shown, key = { _, task -> task.id }) { index, task ->
                 Box(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 5.dp)) {
                     PebblePopIn(index = index) {
                         TaskCard(
@@ -473,4 +535,12 @@ private fun copyDetails(
             append("error: ${task.error}")
         }
     manager.setPrimaryClip(ClipData.newPlainText("PebbleFetch", text))
+}
+
+/** What the queue is being narrowed to. */
+private enum class QueueFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    DONE("Done"),
+    FAILED("Failed"),
 }

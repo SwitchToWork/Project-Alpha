@@ -26,6 +26,11 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
 - **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
   the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
   headers) is asked again through the system WebView, which passes for a real browser.
+- **Refreshes an expired link.** A file host signs its links with a token that runs out; when a task
+  comes back to a 403/404, the page it was found on is read once more and the task carries on with
+  the fresh address.
+- **Queue tools.** Search the queue, filter it by All / Active / Done / Failed, and pause or resume
+  everything at once.
 - **Unpacks zips.** A finished `.zip` is extracted into a folder named after it, beside the archive
   (`Downloads/PebbleFetch/<archive>/…`), with the archive's own folder structure kept. Entries that
   climb out of the folder are skipped.

@@ -50,6 +50,8 @@ data class FetchTask(
     val headers: Map<String, String> = emptyMap(),
     /** Other addresses the same file was offered at; tried in turn when this one fails. */
     val mirrors: List<String> = emptyList(),
+    /** True once the page has been re-read to refresh an expired link for this task. */
+    val refreshed: Boolean = false,
     val total: Long = 0,
     val done: Long = 0,
     val speed: Long = 0,
@@ -195,6 +197,22 @@ object Downloads {
 
     fun hasActive(): Boolean = _tasks.value.any { it.active }
 
+    /** Stops everything that is moving or waiting. */
+    fun pauseAll() {
+        for (task in _tasks.value) {
+            if (task.status == DownloadStatus.RUNNING || task.status == DownloadStatus.QUEUED) pause(task.id)
+        }
+    }
+
+    /** Puts everything that is stopped back in the queue. */
+    fun resumeAll() {
+        for (task in _tasks.value) {
+            if (task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.ERROR || task.status == DownloadStatus.CANCELLED) {
+                resume(task.id)
+            }
+        }
+    }
+
     /* ---------------------------------------------------------------- engine */
 
     private fun pump() {
@@ -237,7 +255,9 @@ object Downloads {
                 } catch (t: Throwable) {
                     val failed = find(id)
                     val mirror = failed?.mirrors?.firstOrNull()
-                    if (failed != null && mirror != null) {
+                    if (failed != null && mirror == null && refresh(failed, t)) {
+                        // The link had expired; the page gave a fresh one and the task is queued again.
+                    } else if (failed != null && mirror != null) {
                         // The same file was offered somewhere else: start again there.
                         runCatching { partFile(id).delete() }
                         update(id) {
@@ -560,6 +580,44 @@ object Downloads {
             Notifier.downloadFinished(app, name, uri)
             unpack(name, uri)
         }
+    }
+
+    /**
+     * An expired link, asked for again.
+     *
+     * File hosts sign their links with a token that runs out, and a task left in the queue long
+     * enough comes back to a 403 or a 404. The page it was found on is read once more; if it still
+     * offers a file with the same name, the task carries on with that address. Only once per task,
+     * so a page that no longer has the file cannot loop.
+     */
+    private suspend fun refresh(
+        task: FetchTask,
+        cause: Throwable,
+    ): Boolean {
+        if (task.refreshed || task.pageUrl.isBlank()) return false
+        val message = cause.message.orEmpty()
+        val expired = message.contains("403") || message.contains("404") || message.contains("410")
+        if (!expired) return false
+        val page = runCatching { Scanner.scan(task.pageUrl) }.getOrNull() ?: return false
+        val match =
+            page.items.firstOrNull { it.label == task.name }
+                ?: page.items.firstOrNull { it.label == task.name.substringBeforeLast('.') }
+                ?: return false
+        runCatching { partFile(task.id).delete() }
+        update(task.id) {
+            it.copy(
+                url = match.url,
+                headers = match.headers,
+                refreshed = true,
+                status = DownloadStatus.QUEUED,
+                error = "",
+                done = 0,
+                total = 0,
+                speed = 0,
+                eta = 0,
+            )
+        }
+        return true
     }
 
     /** A finished `.zip` is unpacked next to itself when the setting is on. */

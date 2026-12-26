@@ -17,8 +17,8 @@ android {
         applicationId = "com.pebblefetch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.6.0"
+        versionCode = 9
+        versionName = "1.7.0"
         vectorDrawables {
             useSupportLibrary = true
         }
