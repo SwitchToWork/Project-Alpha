@@ -4,6 +4,7 @@ import android.app.Application
 import com.pebblefetch.core.Prefs
 import com.pebblefetch.net.Downloads
 import com.pebblefetch.net.Notifier
+import com.pebblefetch.net.Torrents
 import com.pebblefetch.service.FetchService
 
 /**
@@ -16,6 +17,7 @@ class PebbleFetchApp : Application() {
         Prefs.init(this)
         Notifier.ensureChannels(this)
         Downloads.init(this)
+        Torrents.init(this)
         Downloads.onActivityChanged = {
             // refresh() starts the service when it is not up yet, and only repaints when it is.
             if (Downloads.hasActive()) FetchService.refresh(this) else FetchService.stop(this)

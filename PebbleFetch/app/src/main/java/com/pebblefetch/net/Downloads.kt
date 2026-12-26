@@ -15,18 +15,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.nio.ByteBuffer
+import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLongArray
 
 enum class DownloadStatus { QUEUED, RUNNING, PAUSED, DONE, ERROR, CANCELLED }
 
@@ -87,6 +94,14 @@ object Downloads {
         app = context.applicationContext
         restore()
         pump()
+        // A queue held back by the schedule or by Wi-Fi only has to start by itself when the window
+        // opens, so something has to look again every so often.
+        scope.launch {
+            while (true) {
+                delay(30_000)
+                if (_tasks.value.any { it.status == DownloadStatus.QUEUED }) pump()
+            }
+        }
     }
 
     /* ----------------------------------------------------------------- queue */
@@ -184,6 +199,10 @@ object Downloads {
             notifyActivity()
             return
         }
+        if (Prefs.scheduleEnabled && !insideSchedule()) {
+            notifyActivity()
+            return
+        }
         val limit = Prefs.maxConcurrent
         var running = _tasks.value.count { it.status == DownloadStatus.RUNNING }
         for (task in _tasks.value.filter { it.status == DownloadStatus.QUEUED }.sortedBy { it.createdAt }) {
@@ -239,62 +258,183 @@ object Downloads {
         if (task.kind == LinkKind.PLAYLIST) runPlaylist(task) else runFile(task)
     }
 
-    /** A plain file: one GET, resumable with a Range header. */
+    /**
+     * A plain file.
+     *
+     * One GET, or — when the server answers `Range` — the file split across up to
+     * [Prefs.connections] connections, each writing its own slice of the same `.part` file at its
+     * own offset. A server that refuses ranges, or a file too small to be worth splitting, falls
+     * back to one stream.
+     */
     private suspend fun runFile(task: FetchTask) {
         val part = partFile(task.id)
         part.parentFile?.mkdirs()
         val existing = if (part.exists()) part.length() else 0L
         // A link that is signed gets a fresh token now, not when it was found.
         val (url, given) = Sites.prepare(task.url, task.headers)
-        val headers = given.toMutableMap()
-        headers["Accept"] = "*/*"
-        if (existing > 0) headers["Range"] = "bytes=$existing-"
-        val conn = Http.open(url, headers = headers)
+        val base = given.toMutableMap()
+        base["Accept"] = "*/*"
+
+        val probeHeaders = base.toMutableMap()
+        probeHeaders["Range"] = "bytes=$existing-"
+        val probe = Http.open(url, headers = probeHeaders)
         try {
-            val code = conn.responseCode
-            if (code != 200 && code != 206 && code != 416) throw IOException("The site answered HTTP $code.")
+            val code = probe.responseCode
             if (code == 416) {
                 // The partial file is already the whole file.
                 update(task.id) { it.copy(done = existing, total = existing) }
                 publish(task, part)
                 return
             }
-            val append = code == 206 && existing > 0
-            val start = if (append) existing else 0L
-            if (!append && existing > 0) part.delete()
-            val length = conn.contentLengthLong
+            if (code != 200 && code != 206) throw IOException("The site answered HTTP $code.")
+            val length = probe.contentLengthLong
+            val start = if (code == 206) existing else 0L
+            if (code == 200 && existing > 0) part.delete()
             val total = if (length > 0) length + start else 0L
+            val wanted = Prefs.connections.coerceIn(1, 16)
+            val split = code == 206 && total > 0 && wanted > 1 && total - start > 2 * 1024 * 1024
             update(task.id) { it.copy(total = total) }
-            RandomAccessFile(part, "rw").use { raf ->
-                raf.seek(start)
-                val input = conn.inputStream
-                val buf = ByteArray(64 * 1024)
-                var done = start
-                var lastTick = System.currentTimeMillis()
-                var lastBytes = done
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    raf.write(buf, 0, n)
-                    done += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastTick >= 400) {
-                        val speed = ((done - lastBytes) * 1000.0 / (now - lastTick)).toLong()
-                        val eta = if (total > done && speed > 0) (total - done) / speed else 0
-                        update(task.id) { it.copy(done = done, total = if (total > 0) total else done, speed = speed, eta = eta) }
-                        notifyActivity()
-                        lastTick = now
-                        lastBytes = done
-                    }
-                }
-                input.close()
-                update(task.id) { it.copy(done = done, total = if (total > 0) total else done, speed = 0, eta = 0) }
+            if (split) {
+                runCatching { probe.disconnect() }
+                runSplit(task, url, base, part, start, total, wanted)
+            } else {
+                runStream(task, probe, part, start, total)
             }
-            publish(task, part)
         } finally {
-            runCatching { conn.disconnect() }
+            runCatching { probe.disconnect() }
         }
+    }
+
+    /** One connection, from [start] to the end of the file. */
+    private suspend fun runStream(
+        task: FetchTask,
+        conn: HttpURLConnection,
+        part: File,
+        start: Long,
+        total: Long,
+    ) {
+        val limit = Prefs.speedLimitKb * 1024L
+        RandomAccessFile(part, "rw").use { raf ->
+            raf.seek(start)
+            val input = conn.inputStream
+            val buf = ByteArray(64 * 1024)
+            var done = start
+            var lastTick = System.currentTimeMillis()
+            var lastBytes = done
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val n = input.read(buf)
+                if (n <= 0) break
+                raf.write(buf, 0, n)
+                done += n
+                if (limit > 0) throttle(n.toLong(), limit)
+                val now = System.currentTimeMillis()
+                if (now - lastTick >= 400) {
+                    val speed = ((done - lastBytes) * 1000.0 / (now - lastTick)).toLong()
+                    val eta = if (total > done && speed > 0) (total - done) / speed else 0
+                    update(task.id) { it.copy(done = done, total = if (total > 0) total else done, speed = speed, eta = eta) }
+                    notifyActivity()
+                    lastTick = now
+                    lastBytes = done
+                }
+            }
+            input.close()
+            update(task.id) { it.copy(done = done, total = if (total > 0) total else done, speed = 0, eta = 0) }
+        }
+        publish(task, part)
+    }
+
+    /** The file cut into [connections] slices, fetched at the same time into one preallocated file. */
+    private suspend fun runSplit(
+        task: FetchTask,
+        url: String,
+        headers: Map<String, String>,
+        part: File,
+        start: Long,
+        total: Long,
+        connections: Int,
+    ) {
+        val slice = (total - start) / connections
+        val file = RandomAccessFile(part, "rw")
+        file.setLength(total)
+        val channel = file.channel
+        val progress = AtomicLongArray(connections)
+        val ceiling = if (Prefs.speedLimitKb > 0) (Prefs.speedLimitKb * 1024L) / connections else 0L
+        try {
+            coroutineScope {
+                val workers =
+                    (0 until connections).map { index ->
+                        val first = start + index * slice
+                        val last = if (index == connections - 1) total - 1 else first + slice - 1
+                        launch(Dispatchers.IO) {
+                            val conn = Http.open(url, headers = headers + mapOf("Range" to "bytes=$first-$last"))
+                            try {
+                                val code = conn.responseCode
+                                if (code != 206) throw IOException("The site refused a range request (HTTP $code).")
+                                conn.inputStream.use { input ->
+                                    val buf = ByteArray(64 * 1024)
+                                    var pos = first
+                                    while (pos <= last) {
+                                        currentCoroutineContext().ensureActive()
+                                        val want = minOf(buf.size.toLong(), last - pos + 1).toInt()
+                                        val n = input.read(buf, 0, want)
+                                        if (n <= 0) break
+                                        channel.write(ByteBuffer.wrap(buf, 0, n), pos)
+                                        pos += n
+                                        progress.set(index, pos - first)
+                                        if (ceiling > 0) throttle(n.toLong(), ceiling)
+                                    }
+                                    if (pos <= last) throw IOException("A connection stopped short of its slice.")
+                                }
+                            } finally {
+                                runCatching { conn.disconnect() }
+                            }
+                        }
+                    }
+                val monitor =
+                    launch {
+                        var lastBytes = start
+                        var lastTick = System.currentTimeMillis()
+                        while (isActive) {
+                            delay(500)
+                            var sum = start
+                            for (i in 0 until connections) sum += progress.get(i)
+                            val now = System.currentTimeMillis()
+                            val speed = ((sum - lastBytes) * 1000.0 / maxOf(1L, now - lastTick)).toLong()
+                            val eta = if (speed > 0 && total > sum) (total - sum) / speed else 0
+                            update(task.id) { it.copy(done = sum, total = total, speed = speed, eta = eta) }
+                            notifyActivity()
+                            lastBytes = sum
+                            lastTick = now
+                        }
+                    }
+                workers.forEach { it.join() }
+                monitor.cancel()
+            }
+        } finally {
+            runCatching { file.close() }
+        }
+        update(task.id) { it.copy(done = total, speed = 0, eta = 0) }
+        publish(task, part)
+    }
+
+    /** Holds a stream to a ceiling: sleeps for as long as the bytes just read would have taken. */
+    private suspend fun throttle(
+        bytes: Long,
+        bytesPerSecond: Long,
+    ) {
+        if (bytesPerSecond <= 0) return
+        val ms = (bytes * 1000) / bytesPerSecond
+        if (ms > 0) delay(ms)
+    }
+
+    /** True while the clock is inside the download window. A window past midnight wraps. */
+    private fun insideSchedule(): Boolean {
+        val now = Calendar.getInstance()
+        val minutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val from = Prefs.scheduleStart
+        val to = Prefs.scheduleEnd
+        return if (from <= to) minutes in from..to else minutes >= from || minutes <= to
     }
 
     /**

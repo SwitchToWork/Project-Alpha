@@ -41,6 +41,7 @@ import com.pebblefetch.ui.pebble.PebbleTab
 import com.pebblefetch.ui.pebble.PebbleToast
 import com.pebblefetch.ui.pebble.ToastTone
 import com.pebblefetch.ui.screens.AboutScreen
+import com.pebblefetch.ui.screens.BrowserScreen
 import com.pebblefetch.ui.screens.DownloadsScreen
 import com.pebblefetch.ui.screens.ScanScreen
 import com.pebblefetch.ui.screens.SettingsScreen
@@ -87,6 +88,7 @@ enum class Tab(
     val icon: ImageVector,
 ) {
     SCAN("Scan", PebbleIcons.Search),
+    BROWSER("Browser", PebbleIcons.Globe),
     DOWNLOADS("Downloads", PebbleIcons.Download),
     SETTINGS("Settings", PebbleIcons.Settings),
 }
@@ -154,6 +156,7 @@ fun PebbleFetchRoot() {
                     ) { current ->
                         when (current) {
                             Tab.SCAN -> ScanScreen(toast = showToast)
+                            Tab.BROWSER -> BrowserScreen(toast = showToast)
                             Tab.DOWNLOADS -> DownloadsScreen(toast = showToast)
                             Tab.SETTINGS -> SettingsScreen(toast = showToast, onAbout = { showAbout = true })
                         }

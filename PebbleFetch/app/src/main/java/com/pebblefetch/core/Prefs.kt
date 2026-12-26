@@ -106,6 +106,60 @@ object Prefs {
             bump()
         }
 
+    /** How many connections one file is split across. 1 is a plain single-stream download. */
+    var connections: Int
+        get() = sp.getInt("connections", 4).coerceIn(1, 16)
+        set(value) {
+            sp.edit().putInt("connections", value.coerceIn(1, 16)).apply()
+            bump()
+        }
+
+    /** A ceiling on how fast a download may run, in KB/s. 0 means no ceiling. */
+    var speedLimitKb: Int
+        get() = sp.getInt("speed_limit_kb", 0).coerceAtLeast(0)
+        set(value) {
+            sp.edit().putInt("speed_limit_kb", value.coerceAtLeast(0)).apply()
+            bump()
+        }
+
+    /** Only download between [scheduleStart] and [scheduleEnd], in minutes from midnight. */
+    var scheduleEnabled: Boolean
+        get() = sp.getBoolean("schedule_enabled", false)
+        set(value) {
+            sp.edit().putBoolean("schedule_enabled", value).apply()
+            bump()
+        }
+
+    var scheduleStart: Int
+        get() = sp.getInt("schedule_start", 0).coerceIn(0, 1439)
+        set(value) {
+            sp.edit().putInt("schedule_start", value.coerceIn(0, 1439)).apply()
+            bump()
+        }
+
+    var scheduleEnd: Int
+        get() = sp.getInt("schedule_end", 1439).coerceIn(0, 1439)
+        set(value) {
+            sp.edit().putInt("schedule_end", value.coerceIn(0, 1439)).apply()
+            bump()
+        }
+
+    /** Block ad and tracker requests in the browser tab. */
+    var browserBlockAds: Boolean
+        get() = sp.getBoolean("browser_block", true)
+        set(value) {
+            sp.edit().putBoolean("browser_block", value).apply()
+            bump()
+        }
+
+    /** Hide the empty boxes and overlays an advert leaves behind, once its script is blocked. */
+    var browserHidePlaceholders: Boolean
+        get() = sp.getBoolean("browser_cosmetic", true)
+        set(value) {
+            sp.edit().putBoolean("browser_cosmetic", value).apply()
+            bump()
+        }
+
     /** The User-Agent the scanner and the downloader send. Blank means the built-in one. */
     var userAgent: String
         get() = sp.getString("user_agent", "") ?: ""

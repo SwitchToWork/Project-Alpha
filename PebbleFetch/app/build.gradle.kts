@@ -17,8 +17,8 @@ android {
         applicationId = "com.pebblefetch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -66,6 +66,13 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Material 3 expressive shapes: the cookie polygons the panels morph between.
     implementation(libs.androidx.graphics.shapes)
+
+    // BitTorrent: libtorrent behind a Java interface, with the native libraries for each ABI.
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86:2.1.0-39")
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

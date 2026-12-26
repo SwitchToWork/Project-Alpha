@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pebblefetch.core.Prefs
 import com.pebblefetch.net.Downloads
 import com.pebblefetch.net.FoundLink
+import com.pebblefetch.net.Http
+import com.pebblefetch.net.Torrents
 import com.pebblefetch.net.LinkKind
 import com.pebblefetch.net.ScanResult
 import com.pebblefetch.net.Scanner
@@ -90,6 +92,32 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
         if (text.isBlank()) {
             toast("Paste a link first", ToastTone.Bad)
             return
+        }
+        // A magnet link is not a page: it goes straight to the torrent engine.
+        if (text.startsWith("magnet:", ignoreCase = true)) {
+            if (Torrents.add(text) == null) {
+                toast("That magnet link has no info hash in it", ToastTone.Bad)
+            } else {
+                ScanState.url = ""
+                toast("Torrent added — see the Downloads page", ToastTone.Ok)
+            }
+            return
+        }
+        // Several links at once: every one that names a file is queued, the rest are left alone.
+        val links = LINK.findAll(text).map { it.value }.distinct().toList()
+        if (links.size > 1) {
+            var added = 0
+            for (link in links) {
+                if (LinkKind.isDownloadable(link)) {
+                    Downloads.add(link, Http.fileName(link), LinkKind.of(link))
+                    added++
+                }
+            }
+            if (added > 0) {
+                ScanState.url = ""
+                toast("$added links added to the queue", ToastTone.Ok)
+                return
+            }
         }
         ScanState.scanning = true
         ScanState.result = null
@@ -147,7 +175,7 @@ fun ScanScreen(toast: (String, ToastTone) -> Unit) {
                         PebbleTextField(
                             value = ScanState.url,
                             onValueChange = { ScanState.url = it },
-                            placeholder = "https://a-page-with-a-file-on-it",
+                            placeholder = "https://a-page, several links, or a magnet:",
                             leading = PebbleIcons.Link,
                             onSubmit = { runScan() },
                         )

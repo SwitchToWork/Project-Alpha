@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +37,9 @@ import com.pebblefetch.core.Fmt
 import com.pebblefetch.net.DownloadStatus
 import com.pebblefetch.net.Downloads
 import com.pebblefetch.net.FetchTask
+import com.pebblefetch.net.TorrentState
+import com.pebblefetch.net.TorrentTask
+import com.pebblefetch.net.Torrents
 import com.pebblefetch.ui.pebble.PebbleCard
 import com.pebblefetch.ui.pebble.PebbleDim
 import com.pebblefetch.ui.pebble.PebbleEmptyState
@@ -41,6 +48,9 @@ import com.pebblefetch.ui.pebble.PebblePill
 import com.pebblefetch.ui.pebble.PebblePopIn
 import com.pebblefetch.ui.pebble.PebbleProgressBar
 import com.pebblefetch.ui.pebble.PebbleProgressRing
+import com.pebblefetch.ui.pebble.PebbleSheet
+import com.pebblefetch.ui.pebble.PebbleSheetTitle
+import com.pebblefetch.ui.pebble.PebbleTextField
 import com.pebblefetch.ui.pebble.PebbleRoundButton
 import com.pebblefetch.ui.pebble.PebbleSpinner
 import com.pebblefetch.ui.pebble.PebbleTopBar
@@ -60,6 +70,9 @@ fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
     val pal = pebble
     val context = LocalContext.current
     val tasks by Downloads.tasks.collectAsStateWithLifecycle()
+    val torrents by Torrents.tasks.collectAsStateWithLifecycle()
+    var showMagnet by remember { mutableStateOf(false) }
+    var magnetDraft by remember { mutableStateOf("") }
 
     val active = tasks.count { it.active }
     val done = tasks.count { it.status == DownloadStatus.DONE }
@@ -139,8 +152,146 @@ fun DownloadsScreen(toast: (String, ToastTone) -> Unit) {
                 }
             }
         }
+
+        item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PebbleDim.gutter, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Torrents",
+                    style = PebbleType.section,
+                    color = pal.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                PebblePill("Add magnet", onClick = { showMagnet = true }, icon = PebbleIcons.AddLink)
+            }
+        }
+
+        if (torrents.isEmpty()) {
+            item {
+                Text(
+                    "A magnet link is handed to libtorrent and lands in Android/data/com.pebblefetch/files/Download/PebbleFetch/Torrents.",
+                    style = PebbleType.caption,
+                    color = pal.muted,
+                    modifier = Modifier.padding(horizontal = PebbleDim.gutter, vertical = 4.dp),
+                )
+            }
+        } else {
+            items(torrents, key = { "torrent-" + it.id }) { torrent ->
+                Box(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 5.dp)) {
+                    TorrentCard(
+                        torrent = torrent,
+                        onPause = { Torrents.pause(torrent.id) },
+                        onResume = { Torrents.resume(torrent.id) },
+                        onRemove = { Torrents.remove(torrent.id) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showMagnet) {
+        PebbleSheet(onDismiss = { showMagnet = false }) {
+            PebbleSheetTitle(
+                title = "Add a magnet",
+                subtitle = "Paste a magnet link. The files come down through libtorrent.",
+            )
+            PebbleTextField(
+                value = magnetDraft,
+                onValueChange = { magnetDraft = it },
+                placeholder = "magnet:?xt=urn:btih:…",
+                onSubmit = {
+                    val added = Torrents.add(magnetDraft)
+                    if (added == null) {
+                        toast("That does not look like a magnet link", ToastTone.Bad)
+                    } else {
+                        magnetDraft = ""
+                        showMagnet = false
+                        toast("Torrent added", ToastTone.Ok)
+                    }
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
+
+@Composable
+private fun TorrentCard(
+    torrent: TorrentTask,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val pal = pebble
+    PebbleCard {
+        Column(
+            Modifier
+                .animateContentSize()
+                .padding(horizontal = PebbleDim.cardPad, vertical = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ExtTile(torrent.name)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        torrent.name,
+                        style = PebbleType.row,
+                        color = pal.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        torrentLine(torrent),
+                        style = PebbleType.body,
+                        color = if (torrent.state == TorrentState.ERROR) pal.danger else pal.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                PebbleProgressRing(torrent.progress, size = 42.dp, stroke = 4.dp) {
+                    Text("${(torrent.progress * 100).toInt()}%", style = PebbleType.tab, color = pal.ink)
+                }
+            }
+            if (torrent.active) {
+                Spacer(Modifier.height(12.dp))
+                PebbleProgressBar(torrent.progress)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (torrent.state) {
+                    TorrentState.PAUSED ->
+                        PebblePill("Resume", onClick = onResume, selected = true, icon = PebbleIcons.Play)
+                    TorrentState.DONE, TorrentState.SEEDING ->
+                        PebblePill("Pause", onClick = onPause, icon = PebbleIcons.Pause)
+                    else ->
+                        PebblePill("Pause", onClick = onPause, icon = PebbleIcons.Pause)
+                }
+                PebblePill("Remove", onClick = onRemove, icon = PebbleIcons.Trash)
+            }
+        }
+    }
+}
+
+private fun torrentLine(torrent: TorrentTask): String =
+    when (torrent.state) {
+        TorrentState.QUEUED -> "Waiting for metadata from the swarm"
+        TorrentState.PAUSED -> "Paused"
+        TorrentState.ERROR -> torrent.error.ifBlank { "The torrent failed" }
+        TorrentState.DONE -> "Finished · ${Fmt.size(torrent.total)}"
+        TorrentState.SEEDING -> "Seeding · ${Fmt.size(torrent.total)}"
+        TorrentState.DOWNLOADING ->
+            buildString {
+                append(Fmt.size(torrent.done))
+                if (torrent.total > 0) append(" of ${Fmt.size(torrent.total)}")
+                if (torrent.rate > 0) append(" · ${Fmt.speed(torrent.rate)}")
+                append(" · ${torrent.peers} peers")
+            }
+    }
 
 @Composable
 private fun StatTile(
