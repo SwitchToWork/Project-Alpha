@@ -20,6 +20,9 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
   before anything is offered. The page card says how many were ignored.
 - **Downloads properly.** Resumable (`Range: bytes=N-`), pausable, cancellable, retryable, up to
   four at once, with a foreground-service notification while anything is moving.
+- **Links with spaces in them work.** A file host names the file after the app — `OneUI 9.5 Icons
+  v1.1 (Patched).apk` — and the spaces go into the link. Every request URL is percent-encoded before
+  it is sent, so a ranged or resumed request on such a link is a request the server can read.
 - **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
   the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
   headers) is asked again through the system WebView, which passes for a real browser.

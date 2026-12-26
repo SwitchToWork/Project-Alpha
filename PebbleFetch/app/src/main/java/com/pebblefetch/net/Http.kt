@@ -26,7 +26,7 @@ object Http {
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
     ): HttpURLConnection {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val conn = URL(encode(url)).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 20_000
         conn.readTimeout = 60_000
@@ -66,6 +66,31 @@ object Http {
         if (!json) headers["Upgrade-Insecure-Requests"] = "1"
         if (!referer.isNullOrBlank()) headers["Referer"] = referer
         return headers
+    }
+
+    /**
+     * Percent-encodes what a URL may not carry: a space in a file name, most of all.
+     *
+     * File hosts name the file after the app — "OneUI 9.5 Icons v1.1 (Patched).apk" — and those
+     * spaces go straight into the link. A request line with a raw space in it is not a request the
+     * server can read, so the link is encoded here, once, for every caller.
+     */
+    fun encode(url: String): String {
+        val out = StringBuilder(url.length + 16)
+        for (c in url) {
+            when {
+                c == ' ' -> out.append("%20")
+                c.code < 0x21 || c.code > 0x7E -> {
+                    for (b in c.toString().toByteArray(Charsets.UTF_8)) {
+                        out.append('%').append(String.format("%02X", b.toInt() and 0xFF))
+                    }
+                }
+                c == '"' || c == '<' || c == '>' || c == '\\' || c == '^' || c == '`' || c == '{' || c == '|' || c == '}' ->
+                    out.append('%').append(String.format("%02X", c.code))
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
     }
 
     /** Reads a reply's body, including the body of an error reply — that is where sites explain. */
