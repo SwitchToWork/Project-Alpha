@@ -148,6 +148,28 @@ fun ScanScreen(
         }
     }
 
+    // Queues one link, or a whole shelf of them, with any other address the same file was offered at.
+    fun queueLinks(links: List<FoundLink>) {
+        val page = ScanState.result ?: return
+        if (links.isEmpty()) return
+        for (item in links) {
+            val mirrors =
+                page.items
+                    .filter { it.label == item.label && it.url != item.url }
+                    .map { it.url }
+            Downloads.add(
+                url = item.url,
+                name = item.label,
+                kind = item.kind,
+                pageUrl = page.pageUrl,
+                pageTitle = page.title,
+                headers = item.headers,
+                mirrors = mirrors,
+            )
+        }
+        toast(if (links.size == 1) "Added ${links.first().label} to the queue" else "${links.size} files queued", ToastTone.Ok)
+    }
+
     // A link shared or opened from another app is scanned the moment this page sees it.
     LaunchedEffect(inbox) {
         val link = inbox ?: return@LaunchedEffect
@@ -306,13 +328,27 @@ fun ScanScreen(
                             selected = ScanState.filter == shelf,
                         )
                     }
+                    PebblePill(
+                        text = "Queue all",
+                        onClick = { queueLinks(shown.flatMap { it.second }) },
+                        icon = PebbleIcons.Download,
+                    )
                 }
             }
 
             shown.forEach { (shelf, links) ->
                 item(key = "shelf-" + shelf.name) {
                     Box(Modifier.padding(horizontal = PebbleDim.gutter)) {
-                        PebbleSectionLabel("${shelf.label} · ${links.size}")
+                        PebbleSectionLabel(
+                            text = "${shelf.label} · ${links.size}",
+                            trailing = {
+                                PebblePill(
+                                    text = "Get all",
+                                    onClick = { queueLinks(links) },
+                                    icon = PebbleIcons.Download,
+                                )
+                            },
+                        )
                     }
                 }
                 itemsIndexed(links, key = { _, item -> item.url }) { index, item ->
@@ -320,17 +356,7 @@ fun ScanScreen(
                         PebblePopIn(index = index) {
                             FoundRow(
                                 item = item,
-                                onDownload = {
-                                    Downloads.add(
-                                        url = item.url,
-                                        name = item.label,
-                                        kind = item.kind,
-                                        pageUrl = result.pageUrl,
-                                        pageTitle = result.title,
-                                        headers = item.headers,
-                                    )
-                                    toast("Added ${item.label} to the queue", ToastTone.Ok)
-                                },
+                                onDownload = { queueLinks(listOf(item)) },
                             )
                         }
                     }

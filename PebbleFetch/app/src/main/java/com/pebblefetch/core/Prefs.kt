@@ -160,6 +160,14 @@ object Prefs {
             bump()
         }
 
+    /** Unpack a finished .zip into a folder of the same name, next to the archive. */
+    var autoExtract: Boolean
+        get() = sp.getBoolean("auto_extract", true)
+        set(value) {
+            sp.edit().putBoolean("auto_extract", value).apply()
+            bump()
+        }
+
     /** The User-Agent the scanner and the downloader send. Blank means the built-in one. */
     var userAgent: String
         get() = sp.getString("user_agent", "") ?: ""

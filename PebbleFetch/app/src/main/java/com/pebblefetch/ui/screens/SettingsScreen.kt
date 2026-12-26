@@ -139,6 +139,14 @@ fun SettingsScreen(
                     )
                     PebbleDivider(startInset = 58.dp)
                     PebbleToggleRow(
+                        icon = PebbleIcons.Folder,
+                        title = "Unpack .zip files",
+                        subtitle = "When a zip finishes, unpack it into a folder beside it",
+                        checked = Prefs.autoExtract,
+                        onCheckedChange = { Prefs.autoExtract = it },
+                    )
+                    PebbleDivider(startInset = 58.dp)
+                    PebbleToggleRow(
                         icon = PebbleIcons.Wifi,
                         title = "Wi-Fi only",
                         subtitle = "Wait for an unmetered network before downloading",

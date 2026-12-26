@@ -146,6 +146,26 @@ object Notifier {
         }
     }
 
+    /** A finished .zip that has just been unpacked next to itself. */
+    fun extracted(
+        context: Context,
+        name: String,
+        count: Int,
+    ) {
+        if (!allowed(context)) return
+        val notification =
+            NotificationCompat.Builder(context, CH_DONE)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(name)
+                .setContentText("Unpacked into $count files")
+                .setAutoCancel(true)
+                .setContentIntent(openApp(context))
+                .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(ID_DONE_BASE + ((name + "unzip").hashCode() and 0xFF), notification)
+        }
+    }
+
     fun cancelOngoing(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(ID_ONGOING) }
     }

@@ -48,6 +48,8 @@ data class FetchTask(
     val mime: String = "",
     /** Headers the file host insists on — a `Referer` for a site that signs its links. */
     val headers: Map<String, String> = emptyMap(),
+    /** Other addresses the same file was offered at; tried in turn when this one fails. */
+    val mirrors: List<String> = emptyList(),
     val total: Long = 0,
     val done: Long = 0,
     val speed: Long = 0,
@@ -114,6 +116,7 @@ object Downloads {
         pageTitle: String = "",
         mime: String = "",
         headers: Map<String, String> = emptyMap(),
+        mirrors: List<String> = emptyList(),
     ): String {
         val id = UUID.randomUUID().toString()
         val clean = safeName(name.ifBlank { Http.fileName(url) })
@@ -128,6 +131,7 @@ object Downloads {
                 pageTitle = pageTitle,
                 mime = mime,
                 headers = headers,
+                mirrors = mirrors,
                 createdAt = System.currentTimeMillis(),
             )
         _tasks.value = _tasks.value + task
@@ -231,16 +235,35 @@ object Downloads {
                     }
                     throw c
                 } catch (t: Throwable) {
-                    update(id) {
-                        it.copy(
-                            status = DownloadStatus.ERROR,
-                            error = t.message ?: t.javaClass.simpleName,
-                            speed = 0,
-                            eta = 0,
-                        )
+                    val failed = find(id)
+                    val mirror = failed?.mirrors?.firstOrNull()
+                    if (failed != null && mirror != null) {
+                        // The same file was offered somewhere else: start again there.
+                        runCatching { partFile(id).delete() }
+                        update(id) {
+                            it.copy(
+                                url = mirror,
+                                mirrors = it.mirrors.drop(1),
+                                status = DownloadStatus.QUEUED,
+                                error = "",
+                                done = 0,
+                                total = 0,
+                                speed = 0,
+                                eta = 0,
+                            )
+                        }
+                    } else {
+                        update(id) {
+                            it.copy(
+                                status = DownloadStatus.ERROR,
+                                error = t.message ?: t.javaClass.simpleName,
+                                speed = 0,
+                                eta = 0,
+                            )
+                        }
+                        persist()
+                        Notifier.failed(app, find(id)?.name ?: "Download", t.message ?: "The download failed.")
                     }
-                    persist()
-                    Notifier.failed(app, find(id)?.name ?: "Download", t.message ?: "The download failed.")
                 } finally {
                     flags.remove(id)
                     jobs.remove(id)
@@ -526,6 +549,7 @@ object Downloads {
             part.delete()
             finish(task.id, name, uri.toString())
             Notifier.downloadFinished(app, name, uri)
+            unpack(name, uri)
         } else {
             val dir = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "PebbleFetch").apply { mkdirs() }
             val dest = File(dir, name)
@@ -534,6 +558,19 @@ object Downloads {
             val uri = Uri.fromFile(dest)
             finish(task.id, name, uri.toString())
             Notifier.downloadFinished(app, name, uri)
+            unpack(name, uri)
+        }
+    }
+
+    /** A finished `.zip` is unpacked next to itself when the setting is on. */
+    private fun unpack(
+        name: String,
+        uri: Uri,
+    ) {
+        if (!Prefs.autoExtract || !name.lowercase().endsWith(".zip")) return
+        scope.launch {
+            runCatching { Archives.extract(app, uri, name) }
+                .onSuccess { count -> if (count > 0) Notifier.extracted(app, name, count) }
         }
     }
 
@@ -586,6 +623,16 @@ object Downloads {
         onActivityChanged?.invoke()
     }
 
+    private fun mirrorsOf(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val url = arr.optString(i, "")
+            if (url.isNotBlank()) list += url
+        }
+        return list
+    }
+
     private fun headersOf(o: JSONObject?): Map<String, String> {
         if (o == null) return emptyMap()
         val map = HashMap<String, String>()
@@ -608,6 +655,7 @@ object Downloads {
                         .put("pageTitle", t.pageTitle)
                         .put("mime", t.mime)
                         .put("headers", JSONObject(t.headers))
+                        .put("mirrors", JSONArray(t.mirrors))
                         .put("total", t.total)
                         .put("done", t.done)
                         .put("status", t.status.name)
@@ -642,6 +690,7 @@ object Downloads {
                         pageTitle = o.optString("pageTitle"),
                         mime = o.optString("mime"),
                         headers = headersOf(o.optJSONObject("headers")),
+                        mirrors = mirrorsOf(o.optJSONArray("mirrors")),
                         total = o.optLong("total"),
                         done = o.optLong("done"),
                         // A download that was running when the app died goes back in the queue.

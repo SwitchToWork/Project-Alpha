@@ -26,6 +26,12 @@ the type scale and the components are shared, so PebbleFetch looks like the rest
 - **Gets through sites that refuse apps.** A request carries a browser's headers and the cookies
   the browser tab already holds; a site that still answers 403/503 (some check the engine, not the
   headers) is asked again through the system WebView, which passes for a real browser.
+- **Unpacks zips.** A finished `.zip` is extracted into a folder named after it, beside the archive
+  (`Downloads/PebbleFetch/<archive>/…`), with the archive's own folder structure kept. Entries that
+  climb out of the folder are skipped.
+- **Tries the other address.** When the same file was offered at more than one link on the page, a
+  failed download is restarted from the next one instead of stopping at the error.
+- **Queue a whole shelf.** Each shelf has a **Get all** pill, and the filter row has **Queue all**.
 - **Found files are sorted into shelves.** Video, Streams, Audio, Images, APK, Archives, Documents and
   Other files — each with its own heading and a filter pill at the top of the list, so a page with a
   video, a poster, a thumbnail, an APK and a zip is read at a glance.
