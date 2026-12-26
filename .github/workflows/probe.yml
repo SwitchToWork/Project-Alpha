@@ -10,19 +10,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Probe liteapks
+      - name: Probe liteapks download chain
         run: |
-          U="https://liteapks.com/wp-json/wp/v2/posts?slug=oneui-9-5-dark-icon-pack"
-          P="https://liteapks.com/oneui-9-5-dark-icon-pack.html"
           UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-          UA2="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-          echo "== a: curl default"; curl -s -o /tmp/a -w "%{http_code} %{size_download}\n" -m 30 "$U"; head -c 200 /tmp/a; echo
-          echo "== b: chrome UA only"; curl -s -o /tmp/b -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" "$U"; head -c 200 /tmp/b; echo
-          echo "== c: chrome UA + accept */*"; curl -s -o /tmp/c -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: */*" "$U"; head -c 200 /tmp/c; echo
-          echo "== d: chrome UA + browser headers + referer"; curl -s -o /tmp/d -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/d; echo
-          echo "== e: full sec-fetch set"; curl -s -o /tmp/e -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" -H "Sec-Fetch-Dest: empty" -H "Sec-Fetch-Mode: cors" -H "Sec-Fetch-Site: same-origin" "$U"; head -c 200 /tmp/e; echo
-          echo "== f: http1.1 forced"; curl -s --http1.1 -o /tmp/f -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/f; echo
-          echo "== g: chrome 131 UA + browser headers"; curl -s -o /tmp/g -w "%{http_code} %{size_download}\n" -m 30 -A "$UA2" -H "Accept: application/json, text/plain, */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: $P" "$U"; head -c 200 /tmp/g; echo
-          echo "== h: page itself"; curl -s -o /tmp/h -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" "$P"; head -c 200 /tmp/h; echo
-          echo "== i: v2 post endpoint"; curl -s -o /tmp/i -w "%{http_code} %{size_download}\n" -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Referer: $P" "https://liteapks.com/wp-json/v2/posts/984802"; head -c 300 /tmp/i; echo
-          echo "== headers of the 403"; curl -s -D - -o /dev/null -m 30 -A "$UA" -H "Accept: application/json, text/plain, */*" -H "Referer: $P" "$U" | head -30
+          P="https://liteapks.com/oneui-9-5-dark-icon-pack.html"
+          echo "== 1. python urllib with app headers (non-browser TLS stack)"
+          python3 - <<'PY'
+import urllib.request
+req = urllib.request.Request("https://liteapks.com/wp-json/wp/v2/posts?slug=oneui-9-5-dark-icon-pack",
+    headers={"User-Agent":"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+             "Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9",
+             "Referer":"https://liteapks.com/oneui-9-5-dark-icon-pack.html"})
+try:
+    r = urllib.request.urlopen(req, timeout=30)
+    print("status", r.status, "len", len(r.read()))
+except Exception as e:
+    print("ERR", e)
+PY
+          echo "== 2. get version_download_link"
+          curl -s -m 30 -A "$UA" -H "Accept: application/json" -H "Referer: $P" "https://liteapks.com/wp-json/v2/posts/984802" -o /tmp/v2.json
+          python3 - <<'PY'
+import json
+d=json.load(open('/tmp/v2.json'))['data']
+print("title", d.get("title"), "size", d.get("size"))
+for v in d.get("versions", [])[:3]:
+    print("version:", v.get("version"))
+    for dl in v.get("version_downloads", []):
+        print("   link:", dl.get("version_download_link"), "| name:", dl.get("version_download_name"), "| size:", dl.get("version_download_size"))
+        open('/tmp/link.txt','w').write(dl.get("version_download_link",""))
+PY
+          echo "== 3. signed download, with token + referer"
+          LINK=$(cat /tmp/link.txt)
+          TOKEN=$(python3 -c "
+import base64,time
+inner=base64.b64encode(str(int(time.time())+10800).encode()).decode()
+print(base64.b64encode(inner.encode()).decode().replace('=','%3D'))")
+          echo "link: $LINK"
+          curl -s -o /dev/null -D - -m 40 -A "$UA" -H "Referer: $P" -H "Range: bytes=0-1023" "$LINK?token=$TOKEN" | head -20
+          echo "== 4. without token"
+          curl -s -o /dev/null -w "%{http_code} %{size_download}\n" -m 40 -A "$UA" -H "Referer: $P" -H "Range: bytes=0-1023" "$LINK"
+          echo "== 5. without referer"
+          curl -s -o /dev/null -w "%{http_code} %{size_download}\n" -m 40 -A "$UA" -H "Range: bytes=0-1023" "$LINK?token=$TOKEN"
+          echo "== 6. plain UA on file host"
+          curl -s -o /dev/null -w "%{http_code} %{size_download}\n" -m 40 -A "curl/8.0" -H "Referer: $P" -H "Range: bytes=0-1023" "$LINK?token=$TOKEN"
