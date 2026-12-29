@@ -122,5 +122,5 @@ def generateMaterialShader = tasks.register('generateMaterialShader') {
                 + '    private FrostedShaderSource() {}\n}\n', 'UTF-8')
     }
 }
-android.sourceSets.main.java.srcDir(materialJava)
+android.sourceSets.main.java.srcDir(materialJava.get().asFile)
 tasks.named('preBuild').configure { dependsOn(generateMaterialShader) }

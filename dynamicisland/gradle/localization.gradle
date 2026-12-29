@@ -65,7 +65,7 @@ def generateCatalog = tasks.register('generateLocalizationCatalog') {
         rules.setText(JsonOutput.prettyPrint(JsonOutput.toJson([status_labels: labels])) + '\n', 'UTF-8')
     }
 }
-android.sourceSets.main.resources.srcDir(catalogDir)
+android.sourceSets.main.resources.srcDir(catalogDir.get().asFile)
 tasks.named('preBuild').configure { dependsOn(generateCatalog) }
 tasks.configureEach {
     if (name.startsWith('process') && name.endsWith('JavaRes')) dependsOn(generateCatalog)
@@ -119,5 +119,5 @@ def generateEmbedded = tasks.register('generateEmbeddedResources') {
         target.setText(source.toString(), 'UTF-8')
     }
 }
-android.sourceSets.main.java.srcDir(embeddedDir)
+android.sourceSets.main.java.srcDir(embeddedDir.get().asFile)
 tasks.named('preBuild').configure { dependsOn(generateEmbedded) }
