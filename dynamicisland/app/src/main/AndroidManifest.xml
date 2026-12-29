@@ -29,6 +29,19 @@
             </intent-filter>
         </activity>
 
+        <!-- The same settings, drawn in COUI (ColorOS 17) with Compose. -->
+        <activity
+            android:name=".coui.CouiSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name=".settings.SettingsProvider"
             android:authorities="dev.android.dynamicisland.settings"
