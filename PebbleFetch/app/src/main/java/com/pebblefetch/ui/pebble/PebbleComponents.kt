@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.chip.Chip
+import com.itos.coui.chip.CouiChipDefaults
+import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.layout.Item
+import com.itos.coui.segmentbutton.SegmentedControl
+import com.itos.coui.switch.Switch as CouiSwitch
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.text.Text as CouiText
+import com.itos.coui.textfield.TextField as CouiTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -187,32 +199,14 @@ fun PebbleRoundButton(
     iconSize: Dp = 20.dp,
     enabled: Boolean = true,
 ) {
-    val pal = pebble
-    val interaction = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (filled) pal.accent else pal.card, tween(180), label = "roundBg")
-    Box(
-        modifier =
-            modifier
-                .size(size)
-                .shadow(if (filled) 0.dp else 2.dp, CircleShape)
-                .clip(CircleShape)
-                .background(bg)
-                .alpha(if (enabled) 1f else 0.45f)
-                .pressScale(interaction)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
+    Button(
+        modifier = modifier.size(size),
+        onClick = onClick,
+        enabled = enabled,
+        style = if (filled) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+        contentPadding = PaddingValues(0.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = if (filled) pal.onAccent else pal.ink,
-            modifier = Modifier.size(iconSize),
-        )
+        CouiIcon(imageVector = icon, contentDescription = description, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -332,39 +326,13 @@ fun PebbleSegmented(
     modifier: Modifier = Modifier,
     even: Boolean = true,
 ) {
-    val pal = pebble
-    Row(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(PebbleDim.pill))
-                .background(pal.seg)
-                .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEachIndexed { index, label ->
-            val on = index == selected
-            val bg by animateColorAsState(if (on) pal.accent else Color.Transparent, tween(220), label = "segBg")
-            val fg by animateColorAsState(if (on) pal.onAccent else pal.muted, tween(220), label = "segFg")
-            Box(
-                modifier =
-                    Modifier
-                        .then(if (even) Modifier.weight(1f) else Modifier)
-                        .clip(RoundedCornerShape(PebbleDim.pill))
-                        .background(bg)
-                        .clickable { onSelect(index) }
-                        .padding(horizontal = if (even) 10.dp else 18.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = PebbleType.pill,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+    if (options.isEmpty()) return
+    SegmentedControl(
+        modifier = modifier.fillMaxWidth(),
+        labels = options,
+        selectedIndex = selected.coerceIn(0, options.lastIndex),
+        onSelected = onSelect,
+    )
 }
 
 /** A chip. [selected] fills it with the accent, which is how a filter says it is in force. */
@@ -377,23 +345,16 @@ fun PebblePill(
     icon: ImageVector? = null,
 ) {
     val pal = pebble
-    val interaction = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (selected) pal.accent else pal.chip, tween(180), label = "pillBg")
-    val fg by animateColorAsState(if (selected) pal.onAccent else pal.ink, tween(180), label = "pillFg")
-    Row(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(PebbleDim.pill))
-                .background(bg)
-                .pressScale(interaction, pressed = 0.94f)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
-        Text(text, style = PebbleType.pill, color = fg, maxLines = 1)
-    }
+    val base = CouiChipDefaults.colors()
+    Chip(
+        modifier = modifier,
+        onClick = onClick,
+        colors = if (selected) base.copy(container = pal.accent, content = pal.onAccent) else base,
+        icon = icon?.let { vector ->
+            { CouiIcon(imageVector = vector, contentDescription = null, modifier = Modifier.size(16.dp)) }
+        },
+        label = { CouiText(text = text, kind = CouiTextKind.Chip) },
+    )
 }
 
 /** A read-only label in the accent's wash: "Queued", "2 of 4 parts". */
@@ -422,21 +383,7 @@ fun PebbleSwitch(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
-    val pal = pebble
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        colors =
-            SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = pal.accent,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = if (pal.dark) pal.hair else Color(0xFFDDE2D2),
-                uncheckedBorderColor = Color.Transparent,
-            ),
-    )
+    CouiSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
 }
 
 /**
@@ -456,25 +403,18 @@ fun PebbleToggleRow(
     enabled: Boolean = true,
 ) {
     val pal = pebble
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = PebbleDim.cardPad, vertical = 15.dp)
-                .alpha(if (enabled) 1f else 0.45f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = pal.ink, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = PebbleType.row, color = pal.ink)
-            if (subtitle != null) {
-                Text(subtitle, style = PebbleType.body, color = pal.muted)
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        PebbleSwitch(checked, onCheckedChange, enabled)
-    }
+    Item(
+        modifier = modifier,
+        icon = {
+            CouiIcon(imageVector = icon, contentDescription = null, tint = if (enabled) pal.ink else pal.muted)
+        },
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle, color = if (enabled) pal.ink else pal.muted) },
+        summary = subtitle?.let { line ->
+            { CouiText(text = line, kind = CouiTextKind.ItemSummary, color = pal.muted) }
+        },
+        trailing = { CouiSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled) },
+        enabled = enabled,
+    )
 }
 
 /**
@@ -497,64 +437,34 @@ fun PebbleNavRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val pal = pebble
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .pressScale(interaction, pressed = 0.985f)
-                .then(
-                    if (onClick != null || onLongClick != null) {
-                        Modifier.combinedClickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = { onClick?.invoke() },
-                            onLongClick = onLongClick,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = PebbleDim.cardPad, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when {
-            leading != null -> {
-                leading()
-                Spacer(Modifier.width(14.dp))
-            }
-            icon != null -> {
-                Icon(icon, null, tint = pal.ink, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(14.dp))
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = PebbleType.row,
-                color = pal.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = PebbleType.body,
-                    color = pal.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+    Item(
+        modifier = modifier,
+        icon =
+            when {
+                leading != null -> leading
+                icon != null -> {
+                    { CouiIcon(imageVector = icon, contentDescription = null, tint = pal.ink) }
+                }
+                else -> null
+            },
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle, color = pal.ink) },
+        summary = subtitle?.let { line ->
+            { CouiText(text = line, kind = CouiTextKind.ItemSummary, color = pal.muted) }
+        },
+        trailing = {
+            if (trailing != null) {
+                trailing()
+            } else if (chevron) {
+                CouiIcon(
+                    imageVector = PebbleIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = pal.muted,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(10.dp))
-            trailing()
-        }
-        if (chevron) {
-            Spacer(Modifier.width(6.dp))
-            Icon(PebbleIcons.ChevronRight, null, tint = pal.muted, modifier = Modifier.size(20.dp))
-        }
-    }
+        },
+        onClick = onClick,
+    )
 }
 
 /**
@@ -606,35 +516,12 @@ fun PebblePrimaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    val pal = pebble
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .clip(RoundedCornerShape(PebbleDim.pill))
-                .background(if (enabled) pal.accent else pal.hair)
-                .pressScale(interaction, pressed = 0.975f)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
+    Button(modifier = modifier, onClick = onClick, enabled = enabled, style = CouiButtonStyle.Primary) {
         if (icon != null) {
-            Icon(icon, null, tint = if (enabled) pal.onAccent else pal.muted, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(9.dp))
+            CouiIcon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(
-            text = text,
-            style = PebbleType.pill.copy(fontSize = 15.sp),
-            color = if (enabled) pal.onAccent else pal.muted,
-            maxLines = 1,
-        )
+        CouiText(text = text, kind = CouiTextKind.Button, maxLines = 1)
     }
 }
 
@@ -647,30 +534,12 @@ fun PebbleSecondaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    val pal = pebble
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier =
-            modifier
-                .height(52.dp)
-                .clip(RoundedCornerShape(PebbleDim.pill))
-                .background(pal.chip)
-                .pressScale(interaction)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
+    Button(modifier = modifier, onClick = onClick, enabled = enabled, style = CouiButtonStyle.Secondary) {
         if (icon != null) {
-            Icon(icon, null, tint = pal.ink, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            CouiIcon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = PebbleType.pill, color = pal.ink, maxLines = 1)
+        CouiText(text = text, kind = CouiTextKind.Button, maxLines = 1)
     }
 }
 
@@ -686,40 +555,25 @@ fun PebbleTextField(
     singleLine: Boolean = true,
     keyboardType: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
 ) {
-    val pal = pebble
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(PebbleDim.pill))
-                .background(pal.chip)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) {
-            Icon(leading, null, tint = pal.muted, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-        }
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(placeholder, style = PebbleType.body, color = pal.muted, maxLines = 1)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = singleLine,
-                textStyle = PebbleType.body.copy(color = pal.ink),
-                cursorBrush = Brush.verticalGradient(listOf(pal.accent, pal.accent)),
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = keyboardType,
-                        imeAction = if (onSubmit != null) ImeAction.Go else ImeAction.Default,
-                    ),
-                keyboardActions = KeyboardActions(onGo = { onSubmit?.invoke() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    CouiTextField(
+        modifier = modifier.fillMaxWidth(),
+        value = value,
+        onValueChange = onValueChange,
+        minLines = 1,
+        maxLines = if (singleLine) 1 else 4,
+        placeholder = placeholder,
+        leading = leading?.let { vector ->
+            { CouiIcon(imageVector = vector, contentDescription = null, modifier = Modifier.size(20.dp)) }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardActions =
+            KeyboardActions(
+                onDone = { onSubmit?.invoke() },
+                onGo = { onSubmit?.invoke() },
+                onSearch = { onSubmit?.invoke() },
+                onSend = { onSubmit?.invoke() },
+            ),
+    )
 }
 
 /** A pill-shaped progress track, filled with the accent. */

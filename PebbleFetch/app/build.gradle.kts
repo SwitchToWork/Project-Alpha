@@ -15,10 +15,10 @@ android {
 
     defaultConfig {
         applicationId = "com.pebblefetch"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.7.0"
+        versionCode = 10
+        versionName = "1.8.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -66,6 +66,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Material 3 expressive shapes: the cookie polygons the panels morph between.
     implementation(libs.androidx.graphics.shapes)
+
+    // COUI-Kit: the ColorOS 17 look — buttons, switches, chips, segmented controls and theme.
+    implementation("io.github.itoseo:coui:17.0.3")
 
     // BitTorrent: libtorrent behind a Java interface, with the native libraries for each ABI.
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")

@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.itos.coui.theme.CouiColorScheme
+import com.itos.coui.theme.CouiTheme
 import com.pebblefetch.R
 
 /** Light, dark, or true black for OLED screens, or whatever the phone is doing. */
@@ -313,15 +315,33 @@ fun PebbleFetchTheme(
 
     SystemBars(pal, paintWindowBackground)
 
-    CompositionLocalProvider(LocalPebblePal provides pal) {
-        MaterialTheme(
-            colorScheme = scheme,
-            typography = typography,
-            shapes = shapes,
-            // Material 3's expressive motion, the same scheme Pebble sets: springs for anything
-            // that moves through space, shorter fades for anything that only changes appearance.
-            motionScheme = MotionScheme.expressive(),
-            content = content,
-        )
+    // COUI is the skin: its theme carries the same palette into every COUI component, so a button,
+    // a switch or a segmented control is drawn in the room the rest of the app is in.
+    CouiTheme(darkTheme = pal.dark, colorScheme = couiScheme(pal)) {
+        CompositionLocalProvider(LocalPebblePal provides pal) {
+            MaterialTheme(
+                colorScheme = scheme,
+                typography = typography,
+                shapes = shapes,
+                // Material 3's expressive motion, the same scheme Pebble sets: springs for anything
+                // that moves through space, shorter fades for anything that only changes appearance.
+                motionScheme = MotionScheme.expressive(),
+                content = content,
+            )
+        }
     }
 }
+
+/** One of the app's palettes, said in COUI's colour roles. */
+private fun couiScheme(pal: PebblePal): CouiColorScheme =
+    CouiColorScheme(
+        accent = pal.accent,
+        onAccent = pal.onAccent,
+        surface = pal.bg,
+        container = pal.card,
+        onSurface = pal.ink,
+        onSurfaceVariant = pal.muted,
+        outlineVariant = pal.hair,
+        background = pal.bg,
+        card = pal.card,
+    )
