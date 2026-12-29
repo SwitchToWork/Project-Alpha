@@ -67,7 +67,7 @@ kotlin {
 // Keep android.jar on the ordinary classpath: javac 17 rejects -bootclasspath with target 17.
 def compileCompositionSamplingStubs = tasks.register('compileCompositionSamplingStubs', JavaCompile) {
     source rootProject.file('tools/framework-stubs/android/view/CompositionSamplingListener.java')
-    classpath = files(providers.provider { android.bootClasspath })
+    classpath = files(androidComponents.sdkComponents.bootClasspath)
     sourceCompatibility = android.compileOptions.sourceCompatibility.toString()
     targetCompatibility = android.compileOptions.targetCompatibility.toString()
     destinationDirectory.set(layout.buildDirectory.dir('generated/stubs/composition-sampling/classes'))
